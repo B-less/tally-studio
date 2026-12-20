@@ -881,13 +881,14 @@ function streamDialog() {
       <label class="lf">Sound <select id="sAu">${busOpts(s.audio)}</select></label>
       <label class="lf">Video <select id="sE">${opt('x264', 'Encode with x264 (recommended)', s.encode !== 'copy')}${opt('copy', 'Pass through browser H.264 (less CPU)', s.encode === 'copy')}</select></label>
     </div>
+    <label class="lchk"><input type="checkbox" id="sAuto" ${s.auto !== false ? 'checked' : ''}> Automatic quality: lower the quality when the connection is slow, raise it again when it recovers, and reconnect if the connection drops</label>
     <label class="lchk"><input type="checkbox" id="sRem" ${s.remember ? 'checked' : ''}> Remember stream keys on this computer</label>
     <div class="sec"><p class="sectitle">Status</p><div class="sstat" id="sStat"></div></div>
   </div><div class="row-end"><button class="k sp" id="sSave">Save</button><button class="k" id="sClose">Close</button><button class="k red" id="sGo">Start streaming</button></div>`;
   const read = () => ({
     dests: s.dests.map((_, i) => ({ url: d.querySelector(`[data-url="${i}"]`).value.trim(), key: d.querySelector(`[data-key="${i}"]`).value.trim() })),
     video: $('#sV', d).value, audio: $('#sAu', d).value,
-    vbit: +$('#sQ', d).value, abit: +$('#sA', d).value, preset: $('#sP', d).value, encode: $('#sE', d).value, remember: $('#sRem', d).checked
+    vbit: +$('#sQ', d).value, abit: +$('#sA', d).value, preset: $('#sP', d).value, encode: $('#sE', d).value, remember: $('#sRem', d).checked, auto: $('#sAuto', d).checked
   });
   d.querySelectorAll('[data-svc]').forEach(sel => sel.addEventListener('change', () => { const u = SERVICES[sel.value].url; if (u) d.querySelector(`[data-url="${sel.dataset.svc}"]`).value = u; }));
   $('#sSave', d).addEventListener('click', () => { out.saveStreamSettings(read()); toast('Stream settings saved'); });
@@ -898,8 +899,9 @@ function streamDialog() {
   });
   openRefresh = () => {
     const st = S.stream, ff = NET.info ? (NET.info.ffmpeg ? 'FFmpeg ready' : 'FFmpeg not found: install it and restart the server') : 'Server offline';
-    const stats = st.stats ? `\n${st.stats.fps} fps · ${st.stats.bitrate} · speed ${st.stats.speed}x` : '';
-    $('#sStat', d).textContent = `${{ off: 'Not streaming', starting: 'Connecting…', live: 'LIVE', error: 'Error', stopped: 'Stopped' }[st.state] || st.state}${st.msg ? ': ' + st.msg : ''}${st.state === 'live' ? stats : ''}\n${ff}`;
+    const stats = st.stats ? `\n${st.stats.fps} fps · ${st.stats.bitrate}${typeof st.behind === 'number' ? ` · ${st.behind.toFixed(1)} s behind` : ''}` : '';
+    const auto = st.auto && (st.state === 'live' || st.state === 'starting') ? `\nAutomatic quality: ${st.auto.label}${st.auto.lowered ? ` (lowered from ${st.auto.target} because the connection is slow)` : ''}` : '';
+    $('#sStat', d).textContent = `${{ off: 'Not streaming', starting: 'Connecting…', live: 'LIVE', error: 'Error', stopped: 'Stopped' }[st.state] || st.state}${st.msg ? ': ' + st.msg : ''}${st.state === 'live' ? stats : ''}${auto}\n${ff}`;
     const go = $('#sGo', d); go.textContent = out.streaming() ? 'Stop streaming' : 'Start streaming';
   };
   openRefresh();

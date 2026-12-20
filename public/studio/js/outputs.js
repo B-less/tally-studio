@@ -39,9 +39,11 @@ function recorder(ch, mime, vbits, onChunk, src = {}) {
   };
   return mr;
 }
-function sendChunk(ch) {
+function sendChunk(ch, ok = () => true) {
   return async blob => {
+    if (!ok()) return;
     const ab = await blob.arrayBuffer();
+    if (!ok()) return;
     const u = new Uint8Array(ab.byteLength + 1);
     u[0] = ch; u.set(new Uint8Array(ab), 1);
     if (link) link.sendBinary(u);
@@ -89,13 +91,13 @@ export function toggleRecord() { recRT.mr ? stopRecord() : startRecord(); }
 export const recording = () => !!recRT.mr;
 
 /* ---------- streaming ---------- */
-const strRT = { mr: null };
+const strRT = { mr: null, gen: 0 };
 const DEST_KEY = 'tally-stream-settings';
 export const STREAM_DESTS = 5;
 export function streamSettings() {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(DEST_KEY) || 'null'); } catch (e) { }
-  const o = Object.assign({ dests: [], vbit: 4500, abit: 160, preset: 'veryfast', encode: 'x264', remember: true, video: 'pgm', audio: 'M' }, s || {});
+  const o = Object.assign({ dests: [], vbit: 4500, abit: 160, preset: 'veryfast', encode: 'x264', remember: true, auto: true, video: 'pgm', audio: 'M' }, s || {});
   while (o.dests.length < STREAM_DESTS) o.dests.push({ url: '', key: '' });
   o.dests = o.dests.slice(0, STREAM_DESTS);
   return o;
@@ -127,8 +129,114 @@ export function destProblem(d, i) {
   return '';
 }
 export function streamProblems(s) { return s.dests.map(destProblem).filter(Boolean); }
+/* ---- automatic quality ----
+   The server reports every second how far the stream is behind real time ("lag"). If the upload cannot keep up,
+   lag grows: the stream restarts one step down a ladder of bitrates (and picture sizes), which takes a second or
+   two. After a steady spell it tries one step back up; if that fails it waits twice as long before trying again.
+   If the connection drops after the stream had been running, it reconnects by itself. */
+const AQ = { settings: null, on: false, ladder: [], rung: 0, base: null, bad: 0, good: 0, since: 0, liveAt: 0, everLive: false,
+  upWait: 90, triedUpAt: 0, retries: 0, retryTimer: null };
+const MAX_RETRIES = 8, RETRY_WAIT = [3, 5, 10, 15, 20, 30, 30, 30];
+export function ladderFor(vbit) {
+  const out = [];
+  for (const f of [1, 0.7, 0.5, 0.35, 0.25, 0.17]) {
+    const v = Math.max(500, Math.round(vbit * f / 100) * 100);
+    if (!out.length || v < out[out.length - 1]) out.push(v);
+  }
+  return out;
+}
+export const heightFor = vbit => vbit >= 2500 ? 0 : vbit >= 1500 ? 720 : vbit >= 900 ? 480 : 360;
+const mbps = v => (v / 1000).toFixed(1).replace(/\.0$/, '') + ' Mbps';
+function qualityLabel() {
+  const v = AQ.ladder[AQ.rung], h = AQ.settings && AQ.settings.encode !== 'copy' ? heightFor(v) : 0;
+  return mbps(v) + (h && h < S.H ? `, ${h}p` : '');
+}
+function showAuto() {
+  S.stream.auto = AQ.settings && AQ.on ? { label: qualityLabel(), lowered: AQ.rung > 0, target: mbps(AQ.ladder[0]) } : null;
+}
+function dropRecorder() {
+  strRT.gen++;
+  if (strRT.mr) { const mr = strRT.mr; strRT.mr = null; mr.onstop = null; try { mr.stop(); } catch (e) { } }
+}
+function beginStream(restart) {
+  const s = AQ.settings;
+  if (!s || !link || !link.open) return false;
+  const vbit = AQ.ladder[AQ.rung];
+  const dests = s.dests.map(d => ({ url: joinUrl(d) })).filter(d => d.url);
+  const h264 = pick(['video/webm;codecs=h264,opus', 'video/x-matroska;codecs=avc1,opus']);
+  const mime = h264 || pick(['video/webm;codecs=vp8,opus', 'video/webm']);
+  const copy = s.encode === 'copy' && !!h264;
+  const gen = ++strRT.gen;
+  // passing the browser's H.264 straight through: the browser encoder is what sets the bitrate
+  const bits = copy ? vbit * 1000 : Math.max(8e6, s.vbit * 2000);
+  let mr;
+  try { mr = recorder(1, mime, bits, sendChunk(1, () => gen === strRT.gen), { video: s.video, audio: s.audio }); }
+  catch (e) { toast('Streaming could not start: ' + e.message); return false; }
+  strRT.mr = mr;
+  link.send({ t: 'stream-start', opts: { dests, vbit, abit: vbit < 1000 ? Math.min(s.abit, 96) : s.abit, fps: S.fps, preset: s.preset,
+    encode: s.encode, codec: h264 ? 'h264' : 'vp8', maxh: copy ? 0 : heightFor(vbit), restart: !!restart } });
+  mr.onstop = () => { if (gen !== strRT.gen) return; strRT.mr = null; endAuto(); setTimeout(() => link && link.send({ t: 'stream-stop' }), 300); };
+  mr.start(250);
+  Object.assign(AQ, { base: null, bad: 0, good: 0, since: Date.now(), liveAt: 0 }); S.stream.behind = null;
+  showAuto();
+  return true;
+}
+function endAuto() {
+  clearTimeout(AQ.retryTimer); AQ.retryTimer = null; AQ.settings = null;
+  S.stream.auto = null;
+}
+function restartStream() { dropRecorder(); beginStream(true); changed(); }
+function autoTick(st) {
+  if (!AQ.settings || !st || typeof st.lag !== 'number') return;
+  const now = Date.now();
+  if (!AQ.liveAt) AQ.liveAt = now;
+  if (now - AQ.liveAt > 20000) AQ.everLive = true;
+  if (now - AQ.liveAt > 60000) AQ.retries = 0;
+  if (!AQ.on || now - AQ.since < 8000) return; // let it settle after a (re)start
+  AQ.base = AQ.base === null ? st.lag : Math.min(AQ.base, st.lag);
+  const behind = st.lag - AQ.base;
+  S.stream.behind = Math.max(0, behind);
+  if (behind > 2.5) { AQ.bad++; AQ.good = 0; } else { AQ.bad = 0; AQ.good = behind < 0.8 ? AQ.good + 1 : 0; }
+  if (AQ.bad >= 3 || behind > 6) {
+    if (AQ.rung < AQ.ladder.length - 1) {
+      if (AQ.triedUpAt && now - AQ.triedUpAt < 60000) AQ.upWait = Math.min(AQ.upWait * 2, 600); // the step up did not hold
+      AQ.triedUpAt = 0; AQ.rung++;
+      restartStream();
+      toast(`The connection is too slow for this quality. Stream lowered to ${qualityLabel()}.`, 7000);
+    } else if (behind > 15) {
+      restartStream(); // already at the lowest step: drop the backlog so viewers are not minutes behind
+      toast('The connection is very slow. The stream is at its lowest quality and was restarted to catch up.', 8000);
+    }
+    return;
+  }
+  if (AQ.rung > 0 && AQ.good >= AQ.upWait) {
+    AQ.rung--; AQ.triedUpAt = now;
+    restartStream();
+    toast(`The connection looks better. Trying ${qualityLabel()}.`, 5000);
+  }
+}
+// true when an error was handled by reconnecting
+function autoReconnect(m) {
+  if (!AQ.settings || !AQ.on || !AQ.everLive || AQ.retries >= MAX_RETRIES) return false;
+  dropRecorder();
+  const wait = RETRY_WAIT[AQ.retries++];
+  if (AQ.retries >= 2 && AQ.rung < AQ.ladder.length - 1) AQ.rung++;
+  S.stream = Object.assign(S.stream, { state: 'starting', stats: null,
+    msg: `Connection lost. Reconnecting in ${wait} s (try ${AQ.retries} of ${MAX_RETRIES})` });
+  showAuto();
+  toast(`The stream connection dropped. Reconnecting in ${wait} seconds.`, 6000);
+  clearTimeout(AQ.retryTimer);
+  AQ.retryTimer = setTimeout(() => {
+    AQ.retryTimer = null;
+    if (!AQ.settings) return;
+    S.stream = Object.assign(S.stream, { msg: 'Reconnecting' });
+    if (!beginStream(false)) { endAuto(); S.stream.state = 'error'; S.stream.msg = 'Could not reconnect: the Tally Studio server is not reachable.'; }
+    changed();
+  }, wait * 1000);
+  return true;
+}
 export function startStream(settings) {
-  if (strRT.mr) return;
+  if (strRT.mr || AQ.retryTimer) return;
   if (!link || !link.open) { toast('Streaming needs the Tally Studio server. Start it with start.bat.'); return; }
   if (link.info && !link.info.ffmpeg) { toast('FFmpeg was not found on this computer, so streaming is off. Install FFmpeg and restart the server.'); return; }
   const s = settings || streamSettings();
@@ -136,19 +244,23 @@ export function startStream(settings) {
   if (!dests.length) { toast('Add a stream destination first (Stream settings).'); return 'settings'; }
   const bad = streamProblems(s);
   if (bad.length) { S.stream = Object.assign(S.stream, { state: 'error', msg: bad.join(' ') }); changed(); toast(bad[0]); return 'settings'; }
-  const h264 = pick(['video/webm;codecs=h264,opus', 'video/x-matroska;codecs=avc1,opus']);
-  const mime = h264 || pick(['video/webm;codecs=vp8,opus', 'video/webm']);
-  try { strRT.mr = recorder(1, mime, Math.max(8e6, s.vbit * 2000), sendChunk(1), { video: s.video, audio: s.audio }); }
-  catch (e) { toast('Streaming could not start: ' + e.message); return; }
-  link.send({ t: 'stream-start', opts: { dests, vbit: s.vbit, abit: s.abit, fps: S.fps, preset: s.preset, encode: s.encode, codec: h264 ? 'h264' : 'vp8' } });
-  strRT.mr.onstop = () => { strRT.mr = null; setTimeout(() => link && link.send({ t: 'stream-stop' }), 300); };
-  strRT.mr.start(250);
+  Object.assign(AQ, { settings: s, on: s.auto !== false, ladder: s.auto !== false ? ladderFor(s.vbit) : [s.vbit], rung: 0,
+    everLive: false, upWait: 90, triedUpAt: 0, retries: 0 });
+  if (!beginStream(false)) { endAuto(); return; }
   S.stream = Object.assign(S.stream, { state: 'starting', msg: 'Connecting', t0: Date.now() });
   changed();
 }
-export function stopStream() { if (strRT.mr && strRT.mr.state !== 'inactive') strRT.mr.stop(); else if (link) link.send({ t: 'stream-stop' }); }
-export function toggleStream() { strRT.mr ? stopStream() : startStream(); }
-export const streaming = () => !!strRT.mr;
+export function stopStream() {
+  const waiting = !!AQ.retryTimer;
+  endAuto();
+  if (strRT.mr && strRT.mr.state !== 'inactive') strRT.mr.stop();
+  else {
+    if (link) link.send({ t: 'stream-stop' });
+    if (waiting) { S.stream = Object.assign(S.stream, { state: 'stopped', msg: 'Stream stopped' }); changed(); }
+  }
+}
+export function toggleStream() { streaming() ? stopStream() : startStream(); }
+export const streaming = () => !!strRT.mr || !!AQ.retryTimer;
 
 /* ---------- MultiCorder: every chosen input to its own file ---------- */
 const mcRT = { list: [] };
@@ -202,8 +314,11 @@ export function onOutStatus(m) {
     changed(); return;
   }
   if (m.kind === 'stream') {
+    if (m.state === 'error' && autoReconnect(m)) { changed(); return; }
+    if (AQ.retryTimer && m.state === 'stopped') return; // the old stream ending while we wait to reconnect
     S.stream = Object.assign(S.stream, { state: m.state, msg: m.msg || '', stats: m.stats || S.stream.stats, t0: m.t0 || S.stream.t0 });
-    if ((m.state === 'error' || m.state === 'stopped') && strRT.mr) { const mr = strRT.mr; strRT.mr = null; mr.onstop = null; try { mr.stop(); } catch (e) { } }
+    if (m.state === 'live') autoTick(m.stats);
+    if ((m.state === 'error' || m.state === 'stopped') && (strRT.mr || AQ.settings)) { dropRecorder(); endAuto(); }
     if (m.state === 'error') toast(m.msg, 9000);
   } else if (m.kind === 'record') {
     S.rec = Object.assign(S.rec, { state: m.state === 'saving' || m.state === 'saved' ? (recRT.mr ? 'live' : 'off') : m.state, msg: m.msg || '', t0: m.t0 || S.rec.t0, file: m.file || S.rec.file });

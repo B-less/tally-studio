@@ -272,7 +272,7 @@ function onClient(c) {
   c.onBinary = buf => {
     if (c.role !== 'studio' || !buf.length) return;
     const ch = buf[0], data = buf.subarray(1);
-    if (ch === 1 && outs.stream) { try { outs.stream.proc.stdin.write(data); } catch { } }
+    if (ch === 1 && outs.stream) { const st = outs.stream; if (st.proc) { try { st.proc.stdin.write(data); } catch { } } else if (st.pending.length < 400) st.pending.push(Buffer.from(data)); }
     else if (ch === 2 && outs.record) { outs.record.ws.write(data); outs.record.bytes += data.length; }
     else if (ch >= 10 && outs.mc && outs.mc.has(ch)) { const r = outs.mc.get(ch); r.ws.write(data); r.bytes += data.length; }
   };
@@ -369,7 +369,10 @@ function redactor(urls) {
   };
 }
 function startStream(o) {
-  if (outs.stream) stopStream('Restarting');
+  // A restart (automatic quality change or reconnect) replaces the running FFmpeg at once: its backlog is dropped
+  // and the platform sees one short break instead of two connections on the same stream key.
+  const old = outs.stream;
+  if (old && !o.restart) retireStream(old);
   if (!FF.ok) return outStatus('stream', 'error', 'FFmpeg was not found. Install FFmpeg, or put its full path in config.json as "ffmpeg".');
   const dests = (Array.isArray(o.dests) ? o.dests : []).map(d => String((d && d.url) || '').trim())
     .filter(u => /^(rtmps?|srt|udp|rtp):\/\//i.test(u));
@@ -377,62 +380,95 @@ function startStream(o) {
   const nested = dests.find(u => /:\/\/./.test(u.replace(/^[a-z]+:\/\//i, '')));
   if (nested) return outStatus('stream', 'error', 'A destination has a web address where the stream key should be. Copy the stream key from your platform (on YouTube it looks like abcd-efgh-ijkl-mnop-qrst), not a URL.');
   const vb = clampInt(o.vbit, 300, 60000, 4500), ab = clampInt(o.abit, 64, 320, 160), fps = clampInt(o.fps, 10, 60, 30);
+  const maxh = clampInt(o.maxh, 0, 4320, 0);
   const preset = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'].includes(o.preset) ? o.preset : 'veryfast';
   const args = ['-hide_banner', '-loglevel', 'info', '-stats', '-fflags', '+genpts', '-thread_queue_size', '2048', '-i', 'pipe:0'];
   if (o.encode === 'copy' && o.codec === 'h264') args.push('-c:v', 'copy');
-  else args.push('-c:v', 'libx264', '-preset', preset, '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-r', String(fps),
-    '-g', String(fps * 2), '-keyint_min', String(fps * 2), '-sc_threshold', '0',
-    '-b:v', vb + 'k', '-maxrate', vb + 'k', '-bufsize', (vb * 2) + 'k');
+  else {
+    if (maxh) args.push('-vf', `scale=w=-2:h='min(${maxh},ih)'`);
+    args.push('-c:v', 'libx264', '-preset', preset, '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-r', String(fps),
+      '-g', String(fps * 2), '-keyint_min', String(fps * 2), '-sc_threshold', '0',
+      '-b:v', vb + 'k', '-maxrate', vb + 'k', '-bufsize', (vb * 2) + 'k');
+  }
   args.push('-c:a', 'aac', '-b:a', ab + 'k', '-ar', '48000', '-ac', '2', '-map', '0:v:0', '-map', '0:a:0?');
   const fmt = u => /^rtmps?:/i.test(u) ? 'flv' : 'mpegts';
   if (dests.length === 1) args.push('-f', fmt(dests[0]), dests[0]);
   else args.push('-flags', '+global_header', '-f', 'tee',
     dests.map(u => `[f=${fmt(u)}:onfail=ignore]${u.replace(/([[\]|\\])/g, '\\$1')}`).join('|'));
   const redact = redactor(dests);
+  const s = { proc: null, pending: [], tail: [], user: false, replaced: false, t0: o.restart && old ? old.t0 : Date.now(), tSpawn: 0, outSec: 0, stat: null, timer: null, dests: dests.length };
+  outs.stream = s;
+  if (old && o.restart) {
+    old.replaced = true; old.user = true;
+    clearInterval(old.timer);
+    if (old.proc && old.proc.exitCode === null) {
+      let went = false; const go = () => { if (!went) { went = true; spawnStream(s, args, redact); } };
+      old.proc.once('exit', go); setTimeout(go, 1500).unref();
+      try { old.proc.kill(); } catch { }
+    } else spawnStream(s, args, redact);
+  } else spawnStream(s, args, redact);
+  outStatus('stream', 'starting', `Connecting to ${dests.length} destination${dests.length > 1 ? 's' : ''}`, { t0: s.t0 });
+}
+function spawnStream(s, args, redact) {
+  if (outs.stream !== s) return;
   let proc;
   try { proc = spawn(cfg.ffmpeg, args, { windowsHide: true }); }
-  catch (e) { return outStatus('stream', 'error', 'FFmpeg could not start: ' + e.message); }
-  const s = { proc, tail: [], user: false, t0: Date.now(), lastStat: 0, dests: dests.length };
-  outs.stream = s;
+  catch (e) { outs.stream = null; return outStatus('stream', 'error', 'FFmpeg could not start: ' + e.message); }
+  s.proc = proc; s.tSpawn = Date.now();
   proc.stdin.on('error', () => { });
+  for (const b of s.pending.splice(0)) { try { proc.stdin.write(b); } catch { } }
   let line = '';
   proc.stderr.on('data', d => {
     line += d.toString();
     const parts = line.split(/[\r\n]+/); line = parts.pop();
     for (const p of parts) {
       if (!p.trim()) continue;
-      const st = /frame=\s*(\d+).*?fps=\s*([\d.]+).*?bitrate=\s*([\d.]+\S*).*?speed=\s*([\d.]+)x/.exec(p);
+      const st = /frame=\s*(\d+).*?fps=\s*([\d.]+).*?time=\s*(-?)(\d+):(\d+):([\d.]+).*?bitrate=\s*([\d.]+\S*).*?speed=\s*([\d.]+)x/.exec(p);
       if (st) {
-        const now = Date.now();
-        if (now - s.lastStat > 1000) {
-          s.lastStat = now;
-          outStatus('stream', 'live', '', { stats: { frames: +st[1], fps: +st[2], bitrate: st[3], speed: +st[4] }, t0: s.t0 });
-        }
+        s.outSec = st[3] ? 0 : (+st[4]) * 3600 + (+st[5]) * 60 + (+st[6]);
+        s.stat = { frames: +st[1], fps: +st[2], bitrate: st[7], speed: +st[8] };
       } else {
         s.tail.push(redact(p.trim()));
         if (s.tail.length > 12) s.tail.shift();
       }
     }
   });
-  proc.on('error', e => { outStatus('stream', 'error', 'FFmpeg error: ' + e.message); });
+  // Report every second from a timer, not from FFmpeg's progress lines: FFmpeg goes quiet exactly when the
+  // connection stalls. lag = how far the stream is behind real time; when it grows, the upload is too slow.
+  s.timer = setInterval(() => {
+    if (outs.stream !== s || !s.stat) return;
+    // the browser's timestamps need not start at zero, so this is only meaningful as a change over time
+    const lag = (Date.now() - s.tSpawn) / 1000 - s.outSec;
+    outStatus('stream', 'live', '', { stats: Object.assign({}, s.stat, { lag: Math.round(lag * 10) / 10, queue: proc.stdin.writableLength }), t0: s.t0 });
+  }, 1000);
+  proc.on('error', e => { if (!s.replaced) outStatus('stream', 'error', 'FFmpeg error: ' + e.message); });
   proc.on('exit', code => {
+    clearInterval(s.timer);
     if (outs.stream === s) outs.stream = null;
+    if (s.replaced) return;
     if (s.user) outStatus('stream', 'stopped', 'Stream stopped');
     else {
       const reason = s.tail.filter(l => /error|failed|refused|invalid|denied|not found|could not|unable/i.test(l)).slice(-3).join(' · ') || s.tail.slice(-2).join(' · ');
       const hint = /Error opening output|I\/O error|Input\/output|Connection refused|Broken pipe|End of file|Connection reset|Server returned 4/i.test(reason)
         ? ' The platform did not accept the stream: check the server URL and stream key, and that the live stream is ready on the platform.' : '';
-      outStatus('stream', 'error', `Stream ended (code ${code}).${hint} Details: ${reason}`);
+      outStatus('stream', 'error', `Stream ended (code ${code}).${hint} Details: ${reason}`, { wasLive: !!s.stat, liveFor: s.stat ? Math.round((Date.now() - s.tSpawn) / 1000) : 0 });
     }
   });
-  outStatus('stream', 'starting', `Connecting to ${dests.length} destination${dests.length > 1 ? 's' : ''}`, { t0: s.t0 });
 }
 function stopStream(msg) {
   const s = outs.stream; if (!s) return;
-  s.user = true;
-  try { s.proc.stdin.end(); } catch { }
-  setTimeout(() => { try { s.proc.kill(); } catch { } }, 4000).unref();
-  if (msg) outStatus('stream', 'stopped', msg);
+  // stopped means stopped: report it now, not when FFmpeg has finished sending what it still holds
+  retireStream(s);
+  outStatus('stream', 'stopped', msg || 'Stream stopped');
+}
+// lets a stream finish sending quietly (killed after 4 s); it reports nothing more
+function retireStream(s) {
+  s.user = true; s.replaced = true; clearInterval(s.timer);
+  if (outs.stream === s) outs.stream = null;
+  if (s.proc) {
+    try { s.proc.stdin.end(); } catch { }
+    setTimeout(() => { try { s.proc.kill(); } catch { } }, 4000).unref();
+  }
 }
 function startRecord(o) {
   if (outs.record) stopRecord();

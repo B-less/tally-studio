@@ -5,10 +5,10 @@ A live production studio that runs on this computer, with a phone/tablet control
 The hardware-style **Tally Switcher** is a separate app (in the `TallySwitcher` folder next to this one). It finds this studio over Wi-Fi and controls it. See its README.
 
 ## Start
-Install with `TallyStudio-Setup-1.0.0.exe`, or run `TallyStudio-Portable-1.0.0.exe` without installing. Then open **Tally Studio** from the Start menu or the desktop. It is a normal Windows app: one window with the studio, menus, and its own windows for External output, multiview and the vertical output. Closing the window stops the studio (it asks first if you are recording or streaming).
+Install with `TallyStudio-Setup-1.0.2.exe`, or run `TallyStudio-Portable-1.0.2.exe` without installing. Then open **Tally Studio** from the Start menu or the desktop. It is a normal Windows app: one window with the studio, menus, and its own windows for External output, multiview and the vertical output. Closing the window stops the studio (it asks first if you are recording or streaming).
 
 - **Your files:** settings (`config.json`), media, recordings and projects are kept in `C:\Users\<you>\Tally Studio`. **File** opens each folder.
-- **Phones and tablets:** **Connect > Phones, Tablets and Switchers** shows the addresses. The first time, Windows asks whether to let Tally Studio use the network: allow it, including on public networks if your Wi-Fi is set to Public, or use **Connect > Allow Phones Through Windows Firewall**.
+- **Phones and tablets:** **Connect > Phones, Tablets and Switchers** shows the addresses. If Windows Firewall would block phones (it does when your Wi-Fi is set to Public), Tally Studio offers to allow them when it starts; you can also use **Connect > Allow Phones Through Windows Firewall**. The rule is for Tally Studio's ports (8088 and 8443), only from your own network, so it keeps working for the portable app, which runs from a new folder every time.
 - **Screen share** opens a picker for a whole screen (with its sound) or one window.
 
 To build the app here: `npm install`, then `npm run app` to try it or `npm run dist` for the installer and portable .exe in `dist-app/`.
@@ -33,7 +33,7 @@ FFmpeg must be installed for streaming, MP4 recording and network inputs (set it
 - **8 overlay channels** (full or picture-in-picture), each with its own transition (fade, cut, zoom, four slides or a stinger), "All off", fade to black.
 - **Picture:** chroma key (WebGL), zoom/pan, crop, rotate, mirror/flip, colour correction (brightness, contrast, saturation, hue, temperature), waveform and vectorscope (Scopes).
 - **Audio mixer:** fader, mute, solo, audio-follows-video, balance and meters per input; 7 extra buses (A–G) with their own faders; EQ, compressor, noise gate and delay per input; listen to master or any bus; mix-minus for guests.
-- **Record and stream:** up to 5 RTMP/SRT destinations through FFmpeg, MP4 recording, each with a choice of picture (program or vertical 9:16) and sound (master or a bus). **MultiCorder** records chosen inputs to separate files at the same time.
+- **Record and stream:** up to 5 RTMP/SRT destinations through FFmpeg, MP4 recording, each with a choice of picture (program or vertical 9:16) and sound (master or a bus). **Automatic quality** (on by default, in Stream settings) watches how far the stream falls behind live. When the upload can't keep up it steps the stream down (4.5 → 3.2 → 2.3 → 1.6 → 1.1 Mbps at 480p → 0.8 Mbps at 360p, from whatever you chose), and steps back up one step at a time after the connection has been steady. If the connection drops after the stream was running, it reconnects by itself (up to 8 tries). Each change is a restart, so viewers see a break of a few seconds. **MultiCorder** records chosen inputs to separate files at the same time.
 - **Instant replay:** up to 4 camera angles, Mark In / Mark Out events with names and tags, highlight playback of all events, quad view, slow motion, auto take and return.
 - **PTZ cameras:** VISCA over IP (Sony UDP 52381, PTZOptics UDP/TCP); pan, tilt, zoom, focus, 8 presets, and a preset that recalls when an input goes to preview.
 - **Output windows:** program, multiview (preview, program and every input with tally) and vertical 9:16, for projectors and second monitors. Snapshots and full screen.

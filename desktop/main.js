@@ -76,7 +76,7 @@ function createWindow() {
 function showStudio() {
   if (!win) return;
   win.loadURL(info.studio);
-  if (!info.ffmpeg) ffmpegNotice();
+  Promise.resolve(info.ffmpeg ? null : ffmpegNotice()).then(() => setTimeout(firewallCheckAtStart, 2500));
 }
 
 function openPage(url, title, size = [1100, 760]) {
@@ -213,29 +213,67 @@ function showConnect() {
   }).then(r => { if (info.remote.length && r.response === 0) clipboard.writeText(info.remote[0]); });
 }
 
-// lets phones on the local network reach this app through Windows Firewall (asks for administrator permission)
-async function allowFirewall() {
+/* ---- Windows Firewall: let phones on the local network in ----
+   The rule is by port, not by program: the portable app runs from a new temporary folder on every launch,
+   so a rule for the program's path would stop matching the next time it starts. */
+const FW_RULE = 'Tally Studio (phones on Wi-Fi)';
+const fwPorts = () => [...new Set([server.cfg.port, server.cfg.httpsPort].map(Number).filter(Boolean))];
+function runPs(script) {
+  return new Promise(resolve => {
+    let out = '';
+    const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true });
+    ps.stdout.on('data', d => { out += d; });
+    ps.on('error', () => resolve({ code: -1, out }));
+    ps.on('exit', code => resolve({ code, out }));
+  });
+}
+// true when an enabled allow rule of ours covers every port, null when it cannot be checked
+async function firewallOk() {
+  if (process.platform !== 'win32') return true;
+  const r = await runPs(`$r = Get-NetFirewallRule -DisplayName '${FW_RULE}' -ErrorAction SilentlyContinue | Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Allow' -and $_.Direction -eq 'Inbound' }; if ($r) { ($r | Get-NetFirewallPortFilter).LocalPort -join ',' } else { 'none' }`);
+  if (r.code !== 0) return null;
+  const have = r.out.trim().split(/[,\s]+/);
+  return fwPorts().every(p => have.includes(String(p)));
+}
+async function addFirewallRule() {
+  const ports = fwPorts().join(',');
+  const args = `/c netsh advfirewall firewall delete rule name="${FW_RULE}" & netsh advfirewall firewall add rule name="${FW_RULE}" dir=in action=allow protocol=TCP localport=${ports} enable=yes profile=any remoteip=localsubnet`;
+  await runPs(`Start-Process -FilePath cmd.exe -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '${args}'`);
+  return (await firewallOk()) === true;
+}
+async function allowFirewall(fromStartup) {
+  const ports = fwPorts().join(' and ');
+  if (!fromStartup) {
+    if ((await firewallOk()) === true) {
+      return dialog.showMessageBox(win, { type: 'info', title: 'Tally Studio', noLink: true, message: 'Windows Firewall already lets phones reach Tally Studio.',
+        detail: `The rule "${FW_RULE}" allows devices on your own network to ports ${ports}. If a phone still cannot connect, check that it is on the same Wi-Fi, and that the Wi-Fi does not keep devices apart (guest networks often do).` });
+    }
+  }
   const r = await dialog.showMessageBox(win, {
-    type: 'question', title: 'Allow phones through Windows Firewall', buttons: ['Continue', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true,
-    message: 'Let phones and tablets on your network reach Tally Studio?',
-    detail: 'Windows will ask for administrator permission. This adds one firewall rule, "Tally Studio", that lets only this app through, and only for devices on your own network. You can remove it later in Windows Defender Firewall.'
+    type: fromStartup ? 'warning' : 'question', title: 'Allow phones through Windows Firewall', noLink: true,
+    buttons: ['Allow phones', fromStartup ? 'Not now' : 'Cancel'], defaultId: 0, cancelId: 1,
+    checkboxLabel: fromStartup ? "Don't ask again" : undefined,
+    message: fromStartup ? 'Phones and tablets cannot reach Tally Studio yet.' : 'Let phones and tablets on your network reach Tally Studio?',
+    detail: `Windows Firewall is blocking the Tally Remote and Tally Switcher apps${fromStartup ? ' (your Wi-Fi is probably set to Public)' : ''}. Allowing them adds one rule, "${FW_RULE}", for ports ${ports}, only for devices on your own network. Windows asks for administrator permission. You can remove the rule later in Windows Defender Firewall.`
   });
+  if (fromStartup && r.checkboxChecked) { try { fs.writeFileSync(path.join(DATA, '.firewall-dontask'), new Date().toISOString()); } catch { } }
   if (r.response !== 0) return;
-  const exe = process.execPath.replace(/'/g, "''");
-  const args = `/c netsh advfirewall firewall delete rule name="Tally Studio" & netsh advfirewall firewall add rule name="Tally Studio" dir=in action=allow program="${exe}" enable=yes profile=any remoteip=localsubnet`;
-  const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Start-Process -FilePath cmd.exe -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '${args}'`], { windowsHide: true });
-  ps.on('exit', code => {
-    dialog.showMessageBox(win, code === 0
-      ? { type: 'info', title: 'Tally Studio', message: 'Phones on your network can now reach Tally Studio.', noLink: true }
-      : { type: 'warning', title: 'Tally Studio', message: 'The firewall rule was not added.', detail: 'Windows did not get administrator permission.', noLink: true });
-  });
+  const ok = await addFirewallRule();
+  dialog.showMessageBox(win, ok
+    ? { type: 'info', title: 'Tally Studio', noLink: true, message: 'Phones on your network can now reach Tally Studio.', detail: 'Open Tally Remote or Tally Switcher on the phone again. It finds the studio by itself.' }
+    : { type: 'warning', title: 'Tally Studio', noLink: true, message: 'The firewall rule was not added.', detail: 'Windows did not get administrator permission. You can try again from Connect > Allow Phones Through Windows Firewall.' });
+}
+async function firewallCheckAtStart() {
+  if (process.platform !== 'win32' || !info || !info.ips.length) return;
+  if (fs.existsSync(path.join(DATA, '.firewall-dontask'))) return;
+  if ((await firewallOk()) === false) allowFirewall(true);
 }
 
 function ffmpegNotice() {
   const flag = path.join(DATA, '.ffmpeg-notice');
   if (fs.existsSync(flag)) return;
   try { fs.writeFileSync(flag, new Date().toISOString()); } catch { }
-  dialog.showMessageBox(win, {
+  return dialog.showMessageBox(win, {
     type: 'info', title: 'FFmpeg not found', noLink: true, buttons: ['OK', 'How to install'], defaultId: 0, cancelId: 0,
     message: 'Streaming and MP4 recording need FFmpeg.',
     detail: 'Everything else works. Recordings are saved as WebM until FFmpeg is installed. To install it, open PowerShell and run:\n\nwinget install Gyan.FFmpeg\n\nthen restart Tally Studio. You can also put the full path to ffmpeg.exe in config.json as "ffmpeg".'
@@ -282,7 +320,7 @@ function buildMenu() {
         { label: 'Phones, Tablets and Switchers…', click: showConnect },
         { label: 'Open Controller on This PC', click: () => openPage(`http://localhost:${port()}/remote/`, 'Tally Remote', [520, 900]) },
         { type: 'separator' },
-        { label: 'Allow Phones Through Windows Firewall…', click: allowFirewall },
+        { label: 'Allow Phones Through Windows Firewall…', click: () => allowFirewall(false) },
         { label: 'Open Studio in Web Browser', click: () => shell.openExternal(`http://localhost:${port()}/studio/`) }
       ]
     },
