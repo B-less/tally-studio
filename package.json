@@ -1,9 +1,67 @@
 {
   "name": "tally-studio",
+  "productName": "Tally Studio",
   "version": "1.0.0",
   "description": "Live production studio with switcher, overlays, titles, audio mixer, replay, streaming, recording, remote guests and a remote controller.",
-  "main": "server.js",
+  "author": "Tally Studio",
   "private": true,
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18" }
+  "main": "desktop/main.js",
+  "scripts": {
+    "app": "electron .",
+    "dist": "electron-builder --win --publish never",
+    "start": "node server.js",
+    "build-exe": "node build-exe.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.tally.studio",
+    "productName": "Tally Studio",
+    "directories": {
+      "output": "dist-app",
+      "buildResources": "desktop"
+    },
+    "files": [
+      "server.js",
+      "public/**/*",
+      "desktop/**/*",
+      "README.md",
+      "package.json"
+    ],
+    "asar": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "desktop/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Tally Studio",
+      "artifactName": "TallyStudio-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "TallyStudio-Portable-${version}.${ext}"
+    }
+  }
 }

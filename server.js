@@ -27,19 +27,26 @@ const asset = key => (ASSETS && ASSETS.has(key) ? Buffer.from(SEA.getRawAsset(ke
 function openBrowser(url) {
   try { spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch { }
 }
+// Inside the desktop app (Electron), the app owns the window: no console, no browser, and errors go to the app.
+const EMBED = process.env.TALLY_EMBED === '1';
+const events = new (require('events'))();
 function fatal(msg) {
   console.log(msg);
+  if (EMBED) { events.emit('fatal', String(msg).trim()); return; }
   if (SEA && process.stdin.isTTY) { console.log('  Press Enter to close this window.'); process.stdin.resume(); process.stdin.once('data', () => process.exit(1)); }
   else process.exit(1);
 }
 const ROOT = SEA ? path.dirname(process.execPath) : __dirname;
-process.title = 'Tally Studio';
+// where settings, media, recordings and projects go: the desktop app passes C:\Users\<you>\Tally Studio
+const DATA = process.env.TALLY_DATA || ROOT;
+if (!EMBED) process.title = 'Tally Studio';
 const DIRS = {
   pub: path.join(ROOT, 'public'),
-  media: path.join(ROOT, 'media'),
-  rec: path.join(ROOT, 'recordings'),
-  proj: path.join(ROOT, 'projects'),
-  certs: path.join(ROOT, 'certs')
+  data: DATA,
+  media: path.join(DATA, 'media'),
+  rec: path.join(DATA, 'recordings'),
+  proj: path.join(DATA, 'projects'),
+  certs: path.join(DATA, 'certs')
 };
 for (const k of ['media', 'rec', 'proj', 'certs']) fs.mkdirSync(DIRS[k], { recursive: true });
 
@@ -48,8 +55,8 @@ const CFG_DEFAULTS = {
   name: '', port: 8088, httpsPort: 8443, host: '0.0.0.0', discoveryPort: 8089, pin: '',
   ffmpeg: 'ffmpeg', openssl: '', remux: true, iceServers: [], openBrowser: true
 };
-const cfgFile = path.join(ROOT, 'config.json');
-if (SEA && !fs.existsSync(cfgFile)) { try { fs.writeFileSync(cfgFile, JSON.stringify(CFG_DEFAULTS, null, 2)); } catch { } }
+const cfgFile = path.join(DATA, 'config.json');
+if ((SEA || EMBED) && !fs.existsSync(cfgFile)) { try { fs.writeFileSync(cfgFile, JSON.stringify(CFG_DEFAULTS, null, 2)); } catch { } }
 const cfg = Object.assign({}, CFG_DEFAULTS, readJson(cfgFile) || {});
 
 function lanIps() {
@@ -749,7 +756,8 @@ httpServer.listen(cfg.port, cfg.host, () => {
     if (!httpsUp) console.log('  HTTPS: off (guests on other devices need it for their camera)');
     if (cfg.pin) console.log('  Remote PIN is set in config.json');
     console.log(SEA ? '\n  Close this window to stop Tally Studio.\n' : '\n  Press Ctrl+C to stop.\n');
-    if (SEA && cfg.openBrowser !== false && !banner.opened) { banner.opened = true; openBrowser(`http://localhost:${cfg.port}/studio/`); }
+    if (SEA && !EMBED && cfg.openBrowser !== false && !banner.opened) { banner.opened = true; openBrowser(`http://localhost:${cfg.port}/studio/`); }
+    if (!banner.ready) { banner.ready = true; events.emit('ready', addresses()); }
   };
   if (cert) {
     const s = https.createServer(cert, handle);
@@ -761,7 +769,27 @@ httpServer.listen(cfg.port, cfg.host, () => {
 function shutdown() {
   if (outs.stream) stopStream();
   if (outs.record) stopRecord();
+  if (outs.mc && outs.mc.size) stopMulti();
+  if (EMBED) return new Promise(r => setTimeout(r, 1500));
   setTimeout(() => process.exit(0), 1500);
 }
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+if (!EMBED) {
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+/* ---------------- for the desktop app ---------------- */
+function addresses() {
+  const ips = lanIps();
+  return {
+    port: cfg.port, httpsPort: httpsUp ? cfg.httpsPort : 0, ips, pin: !!cfg.pin, ffmpeg: FF.ok ? FF.version : '',
+    studio: `http://localhost:${cfg.port}/studio/`,
+    remote: ips.map(ip => `http://${ip}:${cfg.port}/remote/`),
+    switcher: ips.map(ip => `${ip}:${cfg.port}`),
+    guest: httpsUp ? ips.map(ip => `https://${ip}:${cfg.httpsPort}/guest/`) : []
+  };
+}
+module.exports = {
+  events, cfg, DIRS, cfgFile, addresses, shutdown,
+  busy: () => ({ stream: !!outs.stream, record: !!outs.record, multi: outs.mc ? outs.mc.size : 0 })
+};

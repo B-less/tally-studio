@@ -1,4 +1,4 @@
-# Builds the Tally Remote Android app (.apk, the controller) and the Tally Studio Windows app (.exe) on every push.
+# Builds the Tally Studio Windows app (installer and portable .exe) and the Tally Remote Android app (.apk, the controller) on every push.
 # Download them from the run's "Artifacts". Push a tag like v1.0 to also attach them to a GitHub Release.
 name: Build apps
 
@@ -41,27 +41,28 @@ jobs:
           files: TallyRemote.apk
 
   windows:
-    name: Windows app (.exe)
+    name: Windows app (installer)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
-      - name: Build the exe
-        run: node build-exe.js
+          cache: npm
+      - name: Install build tools
+        run: npm ci
+      - name: Build the installer and portable app
+        run: npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v7
         with:
           name: TallyStudio-windows
           path: |
-            dist/TallyStudio.exe
-            dist/allow-wifi.bat
-            dist/README.md
-      - name: Zip for the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: Compress-Archive -Path dist/TallyStudio.exe, dist/allow-wifi.bat, dist/README.md -DestinationPath TallyStudio-windows.zip
+            dist-app/TallyStudio-Setup-*.exe
+            dist-app/TallyStudio-Portable-*.exe
       - name: Attach to the release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          files: TallyStudio-windows.zip
+          files: |
+            dist-app/TallyStudio-Setup-*.exe
+            dist-app/TallyStudio-Portable-*.exe

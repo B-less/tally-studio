@@ -5,11 +5,15 @@ A live production studio that runs on this computer, with a phone/tablet control
 The hardware-style **Tally Switcher** is a separate app (in the `TallySwitcher` folder next to this one). It finds this studio over Wi-Fi and controls it. See its README.
 
 ## Start
-Double-click `TallyStudio.exe` (in `dist/`, or build it with `node build-exe.js`). It opens the studio at http://localhost:8088/studio/ and its window prints the links for the remote controller, tally lights and guests. Keep the window open; closing it stops the studio. Settings, recordings and projects are kept in the folder next to the .exe.
+Install with `TallyStudio-Setup-1.0.0.exe`, or run `TallyStudio-Portable-1.0.0.exe` without installing. Then open **Tally Studio** from the Start menu or the desktop. It is a normal Windows app: one window with the studio, menus, and its own windows for External output, multiview and the vertical output. Closing the window stops the studio (it asks first if you are recording or streaming).
 
-Without the .exe: double-click `start.bat` or run `node server.js`.
+- **Your files:** settings (`config.json`), media, recordings and projects are kept in `C:\Users\<you>\Tally Studio`. **File** opens each folder.
+- **Phones and tablets:** **Connect > Phones, Tablets and Switchers** shows the addresses. The first time, Windows asks whether to let Tally Studio use the network: allow it, including on public networks if your Wi-Fi is set to Public, or use **Connect > Allow Phones Through Windows Firewall**.
+- **Screen share** opens a picker for a whole screen (with its sound) or one window.
 
-**Phones and tablets on your Wi-Fi:** double-click `allow-wifi.bat` next to the .exe once and say yes when Windows asks. It lets only this .exe through Windows Firewall, and only for devices on your own network. Without it, Windows blocks phones when the Wi-Fi is set to Public.
+To build the app here: `npm install`, then `npm run app` to try it or `npm run dist` for the installer and portable .exe in `dist-app/`.
+
+Without the app, the studio also runs as a plain server: `start.bat` or `node server.js` (then open http://localhost:8088/studio/ in Chrome or Edge), or `node build-exe.js` for a single console `TallyStudio.exe` that keeps its files next to itself.
 
 ## Controller on Android, iPad and iPhone
 The studio runs on the PC. Phones and tablets control it over Wi-Fi with **Tally Remote**: switching, T-bar, transitions, overlays, audio, titles, media, record/stream, replay and tally lights.
@@ -19,7 +23,7 @@ The studio runs on the PC. Phones and tablets control it over Wi-Fi with **Tally
 - Any other phone, tablet or computer: open the same address in a browser.
 
 ## Building on GitHub
-`.github/workflows/build.yml` builds `TallyStudio.exe` and `TallyRemote.apk` on every push. Download them from the run's **Artifacts**; push a tag like `v1.0` to attach them to a GitHub Release. To build the APK here instead: `cd android` then `gradlew assembleRelease` (needs Java 17+ and the Android SDK).
+`.github/workflows/build.yml` builds the Tally Studio installer, the portable app and `TallyRemote.apk` on every push. Download them from the run's **Artifacts**; push a tag like `v1.0` to attach them to a GitHub Release. To build the APK here instead: `cd android` then `gradlew assembleRelease` (needs Java 17+ and the Android SDK).
 
 FFmpeg must be installed for streaming, MP4 recording and network inputs (set its path in `config.json` if it isn't on PATH).
 

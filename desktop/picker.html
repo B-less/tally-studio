@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Share a screen or window</title>
+<style>
+  :root{color-scheme:dark}
+  html,body{margin:0;height:100%;background:#14171A;color:#D6DCE1;font:400 14px/1.4 "Segoe UI",system-ui,sans-serif}
+  body{display:grid;grid-template-rows:auto auto 1fr auto}
+  h1{margin:0;padding:16px 18px 6px;font:600 17px/1.2 "Segoe UI",system-ui,sans-serif;color:#fff}
+  nav{display:flex;gap:6px;padding:8px 18px}
+  nav button{background:#23272B;border:1px solid #0b0c0d;border-radius:6px;color:#C9D0D6;padding:7px 14px;font:600 13px/1 "Segoe UI",sans-serif;cursor:pointer}
+  nav button.on{background:#F0A000;border-color:#F0A000;color:#1E1400}
+  main{overflow:auto;padding:8px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;align-content:start}
+  .src{background:#0A0E11;border:2px solid #23303A;border-radius:8px;padding:8px;cursor:pointer;display:grid;gap:6px;text-align:left;color:inherit;font:inherit}
+  .src:hover{border-color:#4EA1FF}
+  .src.on{border-color:#16A34A;box-shadow:0 0 0 2px #16A34A inset}
+  .src img.t{width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:4px}
+  .src span{display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .src span img{width:16px;height:16px;flex:none}
+  .none{grid-column:1/-1;color:#8A939B;padding:20px 0}
+  footer{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #23303A}
+  footer button{border-radius:6px;padding:9px 18px;font:600 14px/1 "Segoe UI",sans-serif;cursor:pointer;border:1px solid #0b0c0d}
+  #cancel{background:#2D3237;color:#D6DCE1}
+  #share{background:#16A34A;color:#fff}
+  #share:disabled{opacity:.4;cursor:default}
+</style>
+</head>
+<body>
+  <h1>Choose what to share with Tally Studio</h1>
+  <nav><button data-k="screen" class="on">Entire screen</button><button data-k="window">Window</button></nav>
+  <main id="grid"></main>
+  <footer><button id="cancel">Cancel</button><button id="share" disabled>Share</button></footer>
+<script>
+(async () => {
+  const grid = document.getElementById('grid'), share = document.getElementById('share');
+  const list = await window.picker.list();
+  let kind = 'screen', sel = null;
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function render() {
+    const items = list.filter(s => (kind === 'screen') === s.screen);
+    grid.innerHTML = items.length ? items.map(s => `
+      <button class="src${s.id === sel ? ' on' : ''}" data-id="${esc(s.id)}">
+        ${s.thumb ? `<img class="t" src="${s.thumb}" alt="">` : '<img class="t" alt="">'}
+        <span>${s.icon ? `<img src="${s.icon}" alt="">` : ''}${esc(s.name)}</span>
+      </button>`).join('') : `<div class="none">No ${kind === 'screen' ? 'screens' : 'windows'} to share.</div>`;
+    share.disabled = !sel;
+  }
+  document.querySelector('nav').addEventListener('click', e => {
+    const b = e.target.closest('button[data-k]');
+    if (!b) return;
+    kind = b.dataset.k;
+    document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+    sel = null;
+    render();
+  });
+  grid.addEventListener('click', e => { const b = e.target.closest('.src'); if (b) { sel = b.dataset.id; render(); } });
+  grid.addEventListener('dblclick', e => { const b = e.target.closest('.src'); if (b) window.picker.choose(b.dataset.id); });
+  share.addEventListener('click', () => sel && window.picker.choose(sel));
+  document.getElementById('cancel').addEventListener('click', () => window.picker.choose(null));
+  addEventListener('keydown', e => { if (e.key === 'Escape') window.picker.choose(null); if (e.key === 'Enter' && sel) window.picker.choose(sel); });
+  // one screen: select it straight away
+  const screens = list.filter(s => s.screen);
+  if (screens.length === 1) sel = screens[0].id;
+  render();
+})();
+</script>
+</body>
+</html>
