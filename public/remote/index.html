@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#191B1E">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tally Remote">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="/shared/icons/remote-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/shared/icons/remote-192.png">
+<title>Tally Remote</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shared/tally.css">
+<link rel="stylesheet" href="remote.css">
+</head>
+<body>
+<header class="rbar chassis">
+  <div class="brand"><i class="pwr" id="pwr"></i><b>TALLY</b><span>Remote</span></div>
+  <div class="rstat"><span class="badge rec hidden" id="bRec">REC</span><span class="badge live hidden" id="bLive">LIVE</span><span id="conn" class="chip bad">Connecting</span></div>
+</header>
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="switch" class="on">Switch</button>
+  <button role="tab" data-tab="audio">Audio</button>
+  <button role="tab" data-tab="titles">Titles</button>
+  <button role="tab" data-tab="media">Media</button>
+  <button role="tab" data-tab="outputs">Outputs</button>
+  <button role="tab" data-tab="tally">Tally</button>
+</nav>
+
+<main>
+  <section data-panel="switch">
+    <div class="mons">
+      <figure class="mon g"><img id="imgPvw" alt="Preview"><figcaption>Preview <span id="pvwName"></span></figcaption></figure>
+      <figure class="mon r"><img id="imgPgm" alt="Program"><figcaption>Program <span id="pgmName"></span></figcaption></figure>
+    </div>
+    <div class="zone">
+      <div class="legend">Inputs <span class="lx seg" id="tapMode"><button data-m="pvw" class="on">Tap = Preview</button><button data-m="pgm">Tap = Program</button></span></div>
+      <div class="grid" id="inGrid"></div>
+    </div>
+    <div class="zone trz">
+      <div class="trow">
+        <button class="k big" id="cut">Cut</button>
+        <button class="k big" id="auto">Auto</button>
+      </div>
+      <div class="tbarh"><span>T-bar</span><input type="range" id="tbar" min="0" max="1" step="0.005" value="0" aria-label="T-bar"></div>
+      <div class="keys c4" id="quick"></div>
+      <div class="legend" style="margin-top:12px">Style</div>
+      <div class="chips" id="styles"></div>
+      <div class="keys c3" style="margin-top:10px"><button class="k" id="nBkgd">Bkgd</button><button class="k" id="nKey">Ovl 1</button><button class="k" id="ftb">FTB</button></div>
+    </div>
+    <div class="zone">
+      <div class="legend">Overlays <span class="lx hint">Hold to load the preview input</span></div>
+      <div class="keys c4" id="ovls"></div>
+      <div class="keys c4" style="margin-top:8px"><button class="k" id="ovlOff">All off</button></div>
+    </div>
+    <div class="zone" id="btnZone" hidden>
+      <div class="legend">Buttons and scripts</div>
+      <div class="keys c3" id="btnGrid"></div>
+      <div class="keys c3" id="scrGrid" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <section data-panel="audio" hidden>
+    <div class="zone"><div class="legend">Master</div>
+      <div class="arow"><div class="ameta"><b>Master</b><span id="mDb">0.0</span></div><div class="ameter2"><div class="ameter"><i id="mL"></i></div><div class="ameter"><i id="mR"></i></div></div>
+      <input type="range" class="afader" id="mFader" min="-60" max="12" step="0.5" aria-label="Master level"><div class="abtns"><button class="k sm" id="mListen">Listen</button></div></div>
+    </div>
+    <div class="zone"><div class="legend">Inputs</div><div id="aList"></div></div>
+  </section>
+
+  <section data-panel="titles" hidden><div id="tList"></div></section>
+  <section data-panel="media" hidden><div id="vList"></div></section>
+
+  <section data-panel="outputs" hidden>
+    <div class="zone"><div class="legend">Record and stream</div>
+      <div class="keys c2"><button class="k big" id="oRec">Record</button><button class="k big" id="oStream">Stream</button></div>
+      <p class="hint" id="oMsg"></p>
+      <div class="keys c2" style="margin-top:8px"><button class="k" id="oSnap">Snapshot</button><button class="k" id="oOff">All overlays off</button></div>
+    </div>
+    <div class="zone"><div class="legend">Instant replay <span class="lx" id="rState"></span></div>
+      <div class="keys c2"><button class="k" data-mark="4">Mark 4 s</button><button class="k" data-mark="8">Mark 8 s</button></div>
+      <div class="keys c3" style="margin-top:8px"><button class="k" data-speed="1">100%</button><button class="k" data-speed="0.5">50%</button><button class="k" data-speed="0.25">25%</button></div>
+      <div class="keys c2" style="margin-top:8px"><button class="k" id="rPause">Pause</button><button class="k" id="rLive">Live</button></div>
+      <div class="keys c3" style="margin-top:8px"><button class="k" id="rIn">Mark In</button><button class="k" id="rOut">Mark Out</button><button class="k" id="rAll">Highlights</button></div>
+      <div class="keys c2" style="margin-top:8px"><button class="k" id="rAng" hidden>Angle A</button><button class="k" id="rQuad" hidden>Quad</button></div>
+    </div>
+  </section>
+
+  <section data-panel="tally" hidden>
+    <div class="zone"><div class="legend">Tally light</div>
+      <p class="hint">Pick the input this device stands for. The screen turns red while it's on program and green while it's on preview. Mount the phone on the camera.</p>
+      <div class="grid" id="tGrid"></div>
+    </div>
+  </section>
+</main>
+
+<div id="tallyFull" class="tallyfull hidden"><div class="tnum" id="tNum"></div><div class="tname" id="tName"></div><div class="tstate" id="tState"></div><button class="k" id="tExit">Exit</button></div>
+
+<dialog id="pinDlg"><form method="dialog" id="pinForm"><h2>Enter the studio PIN</h2><div class="lcd"><label class="lf">PIN <input type="password" id="pin" inputmode="numeric" autocomplete="off"></label></div><div class="row-end"><button class="k green">Connect</button></div></form></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="remote.js"></script>
+</body>
+</html>

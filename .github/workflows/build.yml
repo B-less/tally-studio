@@ -1,0 +1,67 @@
+# Builds the Tally Remote Android app (.apk, the controller) and the Tally Studio Windows app (.exe) on every push.
+# Download them from the run's "Artifacts". Push a tag like v1.0 to also attach them to a GitHub Release.
+name: Build apps
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    name: Android controller (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build the APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk TallyRemote.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TallyRemote-android
+          path: TallyRemote.apk
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: TallyRemote.apk
+
+  windows:
+    name: Windows app (.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - name: Build the exe
+        run: node build-exe.js
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TallyStudio-windows
+          path: |
+            dist/TallyStudio.exe
+            dist/allow-wifi.bat
+            dist/README.md
+      - name: Zip for the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: Compress-Archive -Path dist/TallyStudio.exe, dist/allow-wifi.bat, dist/README.md -DestinationPath TallyStudio-windows.zip
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: TallyStudio-windows.zip

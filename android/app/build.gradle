@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'app.tally.remote'
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = 'app.tally.remote'
+        minSdk = 24
+        // 35 keeps Wi-Fi discovery working without the newer local-network permission prompts
+        targetSdk = 35
+        versionCode = 1
+        versionName = '1.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            // Signed with the debug key unless a release key is set up, so the APK installs as is.
+            signingConfig = signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // The studio picker page (android/web) and the shared Tally styles, copied in at build time.
+    // The controller itself is loaded live from the studio, so it always matches the studio's version.
+    sourceSets {
+        main.assets.srcDirs += layout.buildDirectory.dir('generated/web')
+    }
+}
+
+def copyWeb = tasks.register('copyWeb', Sync) {
+    from(rootProject.file('web'))
+    from(rootProject.file('../public/shared/tally.css'))
+    from(rootProject.file('../public/shared/icons/remote-192.png'))
+    into layout.buildDirectory.dir('generated/web/www')
+}
+tasks.named('preBuild') { dependsOn copyWeb }

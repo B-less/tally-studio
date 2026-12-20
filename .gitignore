@@ -1,0 +1,15 @@
+# build output
+dist/
+node_modules/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.keystore
+*.jks
+# data the studio makes while running (your recordings, media, projects, settings, certificates)
+certs/
+media/
+projects/
+recordings/
+config.json

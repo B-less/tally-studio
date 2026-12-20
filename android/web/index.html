@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tally Remote</title>
+<link rel="stylesheet" href="tally.css">
+<style>
+  body{min-height:100vh;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));touch-action:manipulation}
+  .wrap{max-width:720px;margin:0 auto;display:grid;gap:12px}
+  header{display:flex;align-items:center;gap:12px;padding:12px 14px}
+  header img{width:40px;height:40px;border-radius:9px}
+  .brand{display:flex;align-items:baseline;gap:8px;margin-right:auto}
+  .brand b{font:700 22px/1 var(--cond);letter-spacing:.28em;color:#E3E7EA}
+  .brand span{font:600 12px/1 var(--cond);letter-spacing:.2em;text-transform:uppercase;color:var(--silk)}
+  .fs{display:flex;align-items:center;gap:8px;font:600 13px/1 var(--cond);letter-spacing:.08em;text-transform:uppercase;color:var(--silk-hi)}
+  .fs input{width:20px;height:20px;accent-color:var(--amber)}
+  .list{display:grid;gap:8px}
+  .studio{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--lcd);border:1px solid var(--lcd-line);border-radius:6px;padding:10px 12px}
+  .studio b{display:block;font:600 18px/1.15 var(--cond);color:#EEF2F5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .studio span{font:400 13px/1.2 var(--mono);color:var(--lcd-dim)}
+  .studio .acts{display:flex;gap:6px}
+  .studio .k{min-height:48px;padding:0 14px}
+  .empty{font:400 14px/1.4 var(--sans);color:var(--lcd-dim);padding:8px 2px}
+  .empty i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--amber);margin-right:8px;animation:pulse 1.2s infinite}
+  @keyframes pulse{50%{opacity:.25}}
+  form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  form input{background:var(--lcd);border:1px solid var(--lcd-line);border-radius:6px;color:var(--lcd-ink);font:400 18px/1 var(--mono);padding:12px;min-width:0}
+  form .k{min-height:48px;padding:0 18px}
+  .err{background:#3a1512;border:1px solid #6b241e;color:#FFC9C2;border-radius:6px;padding:10px 12px;font:500 14px/1.35 var(--sans)}
+  .help{font:400 13.5px/1.5 var(--sans);color:var(--silk-hi);margin:0;padding-left:18px}
+  .help b{color:#fff}
+  .ver{font:400 12px/1 var(--mono);color:var(--silk);text-align:center}
+  @media (max-width:520px){.studio{grid-template-columns:1fr}.studio .acts>*{flex:1}.brand span{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="chassis">
+    <img src="remote-192.png" alt="">
+    <div class="brand"><b>TALLY</b><span>Remote</span></div>
+    <label class="fs"><input type="checkbox" id="fs"> Full screen</label>
+  </header>
+
+  <div class="err hidden" id="err"></div>
+
+  <section class="zone">
+    <h2 class="legend">Studios on this Wi-Fi</h2>
+    <div class="list" id="list"></div>
+    <div class="empty" id="empty"><i></i>Looking for Tally Studio on this Wi-Fi…</div>
+  </section>
+
+  <section class="zone">
+    <h2 class="legend">Or type the studio's address</h2>
+    <form id="manual" autocomplete="off">
+      <input id="addr" inputmode="url" placeholder="e.g. 192.168.1.20" spellcheck="false" autocapitalize="off">
+      <button class="k amber" type="submit">Connect</button>
+    </form>
+  </section>
+
+  <section class="zone">
+    <h2 class="legend">How it works</h2>
+    <ul class="help">
+      <li>Start <b>Tally Studio</b> on the PC, and keep this device on the <b>same Wi-Fi</b>.</li>
+      <li>If no studio shows up, run <b>allow-wifi.bat</b> next to TallyStudio.exe once, or type the address shown in the studio's <b>Connect</b> window.</li>
+      <li><b>Tally light</b> turns this screen red or green for one camera.</li>
+      <li>Press <b>Back</b> on the controller to come back here.</li>
+    </ul>
+  </section>
+  <div class="ver" id="ver"></div>
+</div>
+
+<script>
+(() => {
+  const N = window.TallyNative || null;
+  const $ = s => document.querySelector(s);
+  const LAST = 'tally.remote.last';
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function parse(text) {
+    const t = text.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+    const m = /^(\[[0-9a-f:]+\]|[a-z0-9.-]+)(?::(\d{1,5}))?$/i.exec(t);
+    if (!m) return null;
+    return { host: m[1], port: m[2] ? +m[2] : 8088 };
+  }
+
+  function open(host, port, tally) {
+    localStorage.setItem(LAST, JSON.stringify({ host, port }));
+    location.href = `http://${host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host}:${port}/remote/${tally ? '#tally' : ''}`;
+  }
+
+  function showErr(msg) { const e = $('#err'); e.textContent = msg; e.classList.toggle('hidden', !msg); }
+
+  // check the address answers as a Tally Studio before leaving this page
+  async function reach(host, port, tally) {
+    showErr('');
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4000);
+    try {
+      const r = await fetch(`http://${host}:${port}/api/info`, { signal: ctl.signal, cache: 'no-store' });
+      const info = await r.json();
+      if (info.app && info.app !== 'tally-studio') throw new Error('not a studio');
+      open(host, port, tally);
+    } catch (e) {
+      showErr(`No Tally Studio answered at ${host}:${port}. Check the address, that Tally Studio is running, and that this device is on the same Wi-Fi.`);
+    } finally { clearTimeout(timer); }
+  }
+
+  let studios = [];
+  function render() {
+    const list = $('#list');
+    list.innerHTML = studios.map((s, i) => `
+      <div class="studio">
+        <div><b>${esc(s.name || s.host)}</b><span>${esc(s.host)}:${s.port}${s.pin ? ' · PIN' : ''}</span></div>
+        <div class="acts">
+          <button class="k white" data-i="${i}" data-tally="1">Tally light</button>
+          <button class="k green" data-i="${i}">Controller</button>
+        </div>
+      </div>`).join('');
+    $('#empty').classList.toggle('hidden', studios.length > 0);
+  }
+  $('#list').addEventListener('click', e => {
+    const b = e.target.closest('button[data-i]');
+    if (!b) return;
+    const s = studios[+b.dataset.i];
+    if (s) open(s.host, s.port, !!b.dataset.tally);
+  });
+
+  function poll() {
+    let found = [];
+    try { found = N ? JSON.parse(N.studios()) : []; } catch { found = []; }
+    found.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const key = JSON.stringify(found);
+    if (key !== JSON.stringify(studios)) { studios = found; render(); }
+    return found;
+  }
+
+  $('#manual').addEventListener('submit', e => {
+    e.preventDefault();
+    const a = parse($('#addr').value);
+    if (!a) return showErr('That doesn\u2019t look like an address. Type it like 192.168.1.20 or 192.168.1.20:8088.');
+    reach(a.host, a.port, false);
+  });
+
+  // full screen, remembered
+  const fs = $('#fs');
+  fs.checked = localStorage.getItem('tally.remote.fs') !== '0';
+  const applyFs = () => { localStorage.setItem('tally.remote.fs', fs.checked ? '1' : '0'); if (N) N.fullscreen(fs.checked); };
+  fs.addEventListener('change', applyFs);
+  applyFs();
+  if (!N) fs.closest('label').classList.add('hidden');
+  if (N && N.version) $('#ver').textContent = 'Tally Remote ' + N.version();
+
+  // coming back from a studio that stopped answering
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.get('error')) showErr(`Lost the connection to ${hash.get('error')}. Is Tally Studio still running on the PC?`);
+
+  // on a fresh start, go straight back to the last studio once it shows up on the Wi-Fi
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem(LAST) || 'null'); } catch { }
+  if (last) $('#addr').value = last.port === 8088 ? last.host : `${last.host}:${last.port}`;
+  const auto = !!last && !hash.has('stay') && !hash.has('error');
+  const started = Date.now();
+  poll();
+  const t = setInterval(() => {
+    const found = poll();
+    if (auto && Date.now() - started < 5000) {
+      const hit = found.find(s => s.host === last.host && s.port === last.port);
+      if (hit) { clearInterval(t); open(hit.host, hit.port, false); }
+    }
+  }, 700);
+})();
+</script>
+</body>
+</html>

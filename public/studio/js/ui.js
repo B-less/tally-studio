@@ -1,0 +1,1143 @@
+// Studio user interface: top bar, monitors, inputs bin, audio mixer and all dialogs.
+import { S, TYPES, TITLE_TEMPLATES, STYLES, WIPES, LAYOUTS, OVL_TRANS, getInput, inputNum, tally, videoEl, isVideoLike, newInput } from './state.js';
+import { $, $$, esc, clamp, fmtDb, fmtTime, toast, changed, upload, friendly, download, stamp } from './util.js';
+import { A, hasAudio, ensureAudio, BUSES } from './audio.js';
+import { activate, teardown, togglePlay, seek, restart, nextItem, listDevices, needsGesture } from './media.js';
+import * as sw from './switcher.js';
+import * as out from './outputs.js';
+import { renderThumb, cdLeft, replayBuffered, vertical } from './render.js';
+import { exec, FUNCTIONS } from './commands.js';
+import { NET, kickGuest } from './net.js';
+import { serialize, load, demoProject, listProjects, saveProject, fetchProject, deleteProject } from './project.js';
+import { buildControls, refreshControls, frameControls } from './controls.js';
+import { ptzPad } from './ptz.js';
+import * as auto from './automation.js';
+
+let H = {}; // hooks from main: addInput, removeInput, openClean, setResolution
+const AV_TYPES = ['camera', 'screen', 'video', 'list', 'audio', 'audiofile', 'guest', 'netstream'];
+const PIC_TYPES = ['camera', 'screen', 'video', 'list', 'image', 'guest', 'netstream'];
+
+/* ====================================================================== */
+export function buildUI(hooks) {
+  H = hooks;
+  buildControls($('#panel'), { overlaySettings, transSettings, changed, replayDialog });
+  // top bar
+  $('#addBtn').addEventListener('click', addDialog);
+  $('#binAdd').addEventListener('click', addDialog);
+  $('#projBtn').addEventListener('click', projectDialog);
+  $('#recBtn').addEventListener('click', () => out.toggleRecord());
+  $('#recCfg').addEventListener('click', recDialog);
+  $('#streamBtn').addEventListener('click', () => {
+    if (out.streaming()) { if (confirm('Stop streaming?')) out.stopStream(); return; }
+    if (out.startStream() === 'settings') streamDialog();
+  });
+  $('#streamCfg').addEventListener('click', streamDialog);
+  $('#extBtn').addEventListener('click', () => out.openExternal('pgm'));
+  $('#extCfg').addEventListener('click', outputsDialog);
+  $('#snapBtn').addEventListener('click', out.snapshot);
+  $('#scopesBtn').addEventListener('click', () => H.openScopes());
+  $('#autoBtn').addEventListener('click', automationDialog);
+  $('#cleanBtn').addEventListener('click', () => H.openClean());
+  $('#connectBtn').addEventListener('click', connectDialog);
+  $('#settingsBtn').addEventListener('click', settingsDialog);
+  $('#helpBtn').addEventListener('click', helpDialog);
+  // monitor middle column
+  const q = $('#quickBtns');
+  for (let i = 0; i < 4; i++) {
+    const b = document.createElement('button'); b.className = 'k qk'; b.title = `Quick transition ${i + 1} (F${i + 1}). Right-click to change it.`;
+    b.addEventListener('click', () => sw.quick(i));
+    b.addEventListener('contextmenu', e => { e.preventDefault(); transSettings(); });
+    q.append(b);
+  }
+  $('#midCut').addEventListener('click', () => sw.cut());
+  $('#midAuto').addEventListener('click', () => sw.auto());
+  $('#pvwScreen').addEventListener('dblclick', () => sw.auto());
+  // cards
+  const cards = $('#cards');
+  cards.addEventListener('click', onCardClick);
+  cards.addEventListener('dblclick', e => { const c = e.target.closest('.card'); if (c && e.target.closest('.thumb')) sw.setProgram(c.dataset.id); });
+  cards.addEventListener('contextmenu', e => { const c = e.target.closest('.card'); if (c) { e.preventDefault(); editInput(getInput(c.dataset.id), false); } });
+  setupDrag(cards);
+  buildMaster();
+}
+
+/* ====================================================================== */
+/* inputs bin                                                              */
+let cardSig = '';
+const cardRefs = new Map();
+function cardHtml(inp) {
+  const vid = ['video', 'list', 'audiofile'].includes(inp.type);
+  const t = inp.title || {};
+  let extra = '';
+  if (inp.type === 'title' && t.template === 'score') extra = `<div class="cextra"><button class="cb" data-a="sa+">${esc(t.teamA).slice(0, 4)} +1</button><button class="cb" data-a="sa-">−1</button><button class="cb" data-a="sb+">${esc(t.teamB).slice(0, 4)} +1</button><button class="cb" data-a="sb-">−1</button><button class="cb" data-a="cd">Clock</button></div>`;
+  if (inp.type === 'title' && t.template === 'countdown') extra = `<div class="cextra"><button class="cb wide" data-a="cd">Start</button><button class="cb" data-a="cdr">Reset</button></div>`;
+  if (inp.type === 'list') extra = `<div class="cextra"><button class="cb" data-a="prev">Prev</button><button class="cb" data-a="next">Next</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
+  return `<div class="thumb" title="Click: preview. Double-click: cut to program."><canvas width="192" height="108"></canvas><span class="num"></span><span class="ttype">${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}</span>
+    ${vid ? '<div class="prog" data-a="seek"><i></i></div><span class="ptime"></span>' : ''}</div>
+    <div class="cname"></div>
+    <div class="cbtns">
+      <button class="cb" data-a="go" title="GO: ${inp.go ? 'run this input\'s GO actions' : 'preview this input and run the transition'}">GO</button><button class="cb" data-a="cut" title="Cut to program">Cut</button>
+      <button class="cb" data-a="o0" title="Overlay 1">1</button><button class="cb" data-a="o1" title="Overlay 2">2</button><button class="cb" data-a="o2" title="Overlay 3">3</button><button class="cb" data-a="o3" title="Overlay 4">4</button>
+      ${AV_TYPES.includes(inp.type) ? '<button class="cb" data-a="mute" title="Mute">M</button>' : ''}
+      ${vid ? '<button class="cb" data-a="play" title="Play or pause">&#9654;</button><button class="cb" data-a="restart" title="Restart">&#8634;</button>' : ''}
+      ${inp.ptz && inp.ptz.on ? '<button class="cb" data-a="ptz" title="PTZ camera control">PTZ</button>' : ''}<button class="cb" data-a="edit" title="Settings">&#9881;</button>
+    </div>${extra}`;
+}
+function buildCards() {
+  const cards = $('#cards');
+  const sig = S.inputs.map(i => i.id + i.type + (i.ptz && i.ptz.on ? 'P' : '') + (i.go ? 'G' : '') + (i.type === 'title' ? i.title.template + i.title.teamA + i.title.teamB : '')).join('|');
+  if (sig === cardSig) return;
+  cardSig = sig;
+  cards.innerHTML = '';
+  cardRefs.clear();
+  for (const inp of S.inputs) {
+    const c = document.createElement('div');
+    c.className = 'card'; c.dataset.id = inp.id; c.draggable = true;
+    c.innerHTML = cardHtml(inp);
+    cards.append(c);
+    cardRefs.set(inp.id, {
+      el: c, ctx: c.querySelector('canvas').getContext('2d', { alpha: false }), name: c.querySelector('.cname'), num: c.querySelector('.num'),
+      prog: c.querySelector('.prog i'), ptime: c.querySelector('.ptime'), item: c.querySelector('[data-r=item]'),
+      btn: k => c.querySelector(`[data-a="${k}"]`)
+    });
+  }
+  const add = document.createElement('button');
+  add.className = 'addcard'; add.textContent = '+ Add input';
+  add.addEventListener('click', addDialog);
+  cards.append(add);
+}
+function refreshCards(tl) {
+  buildCards();
+  S.inputs.forEach((inp, k) => {
+    const r = cardRefs.get(inp.id); if (!r) return;
+    const onP = tl.pgm.has(inp.id), onV = tl.pvw.has(inp.id) && !onP;
+    r.el.classList.toggle('pgm', onP); r.el.classList.toggle('pvw', onV);
+    r.num.textContent = k + 1;
+    r.name.textContent = inp.name + (inp.rt.status && inp.rt.status !== 'Connecting' ? '' : '');
+    r.name.title = inp.rt.status || inp.name;
+    S.ovl.forEach((o, i) => { const b = r.btn('o' + i); if (b) b.className = 'cb' + (o.input === inp.id && (o.onAir || o.alpha > 0) ? ' red' : o.input === inp.id ? ' amber' : ''); });
+    const cutB = r.btn('cut'); if (cutB) cutB.className = 'cb wide' + (inp.id === S.pgm ? ' red' : '');
+    const mb = r.btn('mute'); if (mb) mb.className = 'cb' + (inp.audio.mute ? ' red' : '');
+    const v = videoEl(inp), pb = r.btn('play');
+    if (pb) { pb.innerHTML = v && !v.paused ? '&#10073;&#10073;' : '&#9654;'; pb.className = 'cb' + (v && !v.paused ? ' green' : ''); }
+    if (inp.type === 'title' && inp.title.cd) { const b = r.btn('cd'); if (b) { b.textContent = inp.title.template === 'score' ? (inp.title.cd.run ? 'Stop' : 'Clock') : inp.title.cd.run ? 'Stop' : 'Start'; b.className = 'cb' + (inp.title.template === 'countdown' ? ' wide' : '') + (inp.title.cd.run ? ' green' : ''); } }
+    if (r.item) r.item.textContent = inp.list.items.length ? `${inp.list.index + 1} / ${inp.list.items.length}` : 'Empty';
+  });
+}
+function onCardClick(e) {
+  const c = e.target.closest('.card'); if (!c) return;
+  const inp = getInput(c.dataset.id); if (!inp) return;
+  const btn = e.target.closest('[data-a]');
+  if (!btn) { if (e.target.closest('.thumb')) sw.setPreview(inp.id); return; }
+  const a = btn.dataset.a;
+  const T = inp.title;
+  switch (a) {
+    case 'cut': sw.setProgram(inp.id); break;
+    case 'o0': case 'o1': case 'o2': case 'o3': sw.ovlToggle(+a[1], inp.id, e.shiftKey); break;
+    case 'mute': inp.audio.mute = !inp.audio.mute; changed(); break;
+    case 'play': togglePlay(inp); break;
+    case 'restart': restart(inp); break;
+    case 'prev': nextItem(inp, -1); break;
+    case 'next': nextItem(inp, 1); break;
+    case 'edit': editInput(inp, false); break;
+    case 'ptz': ptzPad(inp); break;
+    case 'go': auto.go(inp); break;
+    case 'seek': { const r = btn.getBoundingClientRect(); seek(inp, clamp((e.clientX - r.left) / r.width, 0, 1)); break; }
+    case 'sa+': exec('ScoreAdd', { Input: inp.id, Team: 'A', Value: 1 }); break;
+    case 'sa-': exec('ScoreAdd', { Input: inp.id, Team: 'A', Value: -1 }); break;
+    case 'sb+': exec('ScoreAdd', { Input: inp.id, Team: 'B', Value: 1 }); break;
+    case 'sb-': exec('ScoreAdd', { Input: inp.id, Team: 'B', Value: -1 }); break;
+    case 'cd': exec('CountdownToggle', { Input: inp.id }); break;
+    case 'cdr': exec('CountdownReset', { Input: inp.id }); break;
+  }
+  e.stopPropagation();
+}
+function setupDrag(cards) {
+  let dragId = null;
+  cards.addEventListener('dragstart', e => { const c = e.target.closest('.card'); if (!c) return; dragId = c.dataset.id; c.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); });
+  cards.addEventListener('dragend', () => { dragId = null; $$('.card', cards).forEach(c => c.classList.remove('drag', 'over')); });
+  cards.addEventListener('dragover', e => { const c = e.target.closest('.card'); if (!c || !dragId) return; e.preventDefault(); $$('.card.over', cards).forEach(x => x !== c && x.classList.remove('over')); c.classList.add('over'); });
+  cards.addEventListener('drop', e => {
+    const c = e.target.closest('.card'); if (!c || !dragId) return;
+    e.preventDefault();
+    const from = S.inputs.findIndex(i => i.id === dragId), to = S.inputs.findIndex(i => i.id === c.dataset.id);
+    if (from < 0 || to < 0 || from === to) return;
+    const [m] = S.inputs.splice(from, 1); S.inputs.splice(to, 0, m);
+    changed();
+  });
+}
+export function renderThumbs(t) {
+  for (const inp of S.inputs) { const r = cardRefs.get(inp.id); if (r) renderThumb(r.ctx, inp, t); }
+}
+
+/* ====================================================================== */
+/* audio mixer                                                             */
+let stripSig = '';
+const stripRefs = new Map();
+const M = {};
+function buildMaster() {
+  const box = $('#masterBox');
+  box.innerHTML = `<div class="mrow"><b>MASTER</b><input type="range" class="fader" id="mFader" min="-60" max="12" step="0.5" value="0" aria-label="Master level"><span class="dbv" id="mDb">0.0</span></div>
+    <div class="mmeters"><div class="hmeter"><i id="mL"></i></div><div class="hmeter"><i id="mR"></i></div></div>
+    <div class="mbtns"><button class="k" id="mListen" title="Hear the chosen mix on this computer. Use headphones if a mic is live.">Listen</button><select id="mListenSrc" aria-label="Mix to listen to">${['M', ...BUSES].map(b => `<option value="${b}">${b === 'M' ? 'Master' : 'Bus ' + b}</option>`).join('')}</select><button class="k" id="mFtbA" title="Fade audio with fade to black">FTB audio</button></div>
+    <div class="buses" id="busStrips"></div>`;
+  M.f = $('#mFader'); M.db = $('#mDb'); M.l = $('#mL'); M.r = $('#mR');
+  M.f.addEventListener('input', () => { S.masterDb = +M.f.value; changed(); });
+  M.f.addEventListener('dblclick', () => { S.masterDb = 0; changed(); });
+  $('#mListen').addEventListener('click', () => { ensureAudio(); S.monitor = !S.monitor; changed(); if (S.monitor) toast('Listening to program audio. Use headphones to avoid feedback.'); });
+  $('#mFtbA').addEventListener('click', () => { S.ftbAudio = !S.ftbAudio; changed(); });
+  $('#mListenSrc').addEventListener('change', e => { S.listen = e.target.value; changed(); });
+  const bs = $('#busStrips');
+  bs.innerHTML = BUSES.map(b => `<div class="bstrip" data-b="${b}"><b>${b}</b><input type="range" class="fader" min="-60" max="12" step="0.5" aria-label="Bus ${b} level"><button class="cb" data-a="mute">M</button><div class="hmeter"><i></i></div></div>`).join('');
+  bs.addEventListener('input', e => { const s = e.target.closest('.bstrip'); if (s && e.target.classList.contains('fader')) { S.buses[s.dataset.b].db = +e.target.value; changed(); } });
+  bs.addEventListener('dblclick', e => { const s = e.target.closest('.bstrip'); if (s && e.target.classList.contains('fader')) { S.buses[s.dataset.b].db = 0; changed(); } });
+  bs.addEventListener('click', e => { const s = e.target.closest('.bstrip'), b = e.target.closest('[data-a=mute]'); if (s && b) { const x = S.buses[s.dataset.b]; x.mute = !x.mute; changed(); } });
+  $('#strips').addEventListener('input', e => {
+    const s = e.target.closest('.strip'); if (!s || !e.target.classList.contains('fader')) return;
+    const inp = getInput(s.dataset.id); if (inp) { inp.audio.db = +e.target.value; changed(); }
+  });
+  $('#strips').addEventListener('dblclick', e => {
+    const s = e.target.closest('.strip'); if (!s || !e.target.classList.contains('fader')) return;
+    const inp = getInput(s.dataset.id); if (inp) { inp.audio.db = 0; changed(); }
+  });
+  $('#strips').addEventListener('click', e => {
+    const s = e.target.closest('.strip'); if (!s) return;
+    const inp = getInput(s.dataset.id); if (!inp) return;
+    const rb = e.target.closest('[data-bus]');
+    if (rb) { const k = rb.dataset.bus, a = inp.audio; a.buses = a.buses.includes(k) ? a.buses.split(k).join('') : a.buses + k; changed(); return; }
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'fx') { editInput(inp, false); return; }
+    if (b.dataset.a === 'solo') inp.audio.solo = !inp.audio.solo;
+    if (b.dataset.a === 'mute') inp.audio.mute = !inp.audio.mute;
+    if (b.dataset.a === 'afv') inp.audio.afv = !inp.audio.afv;
+    changed();
+  });
+}
+function refreshMixer(tl) {
+  const list = S.inputs.filter(hasAudio);
+  const sig = list.map(i => i.id).join('|');
+  const host = $('#strips');
+  if (sig !== stripSig) {
+    stripSig = sig;
+    host.innerHTML = list.length ? '' : '<div class="empty">Inputs with sound appear here: cameras with a mic, videos, screen shares with audio, mics and guests.</div>';
+    stripRefs.clear();
+    for (const inp of list) {
+      const s = document.createElement('div'); s.className = 'strip'; s.dataset.id = inp.id;
+      s.innerHTML = `<span class="sn"></span><span class="sname"></span><span class="sbtns"><button class="cb" data-a="mute">Mute</button><button class="cb" data-a="solo" title="Solo: hear only soloed inputs">S</button><button class="cb" data-a="afv" title="Audio follows video: heard only while the input is on air">AFV</button><button class="cb" data-a="fx" title="EQ, compressor, gate, delay">FX</button></span>
+        <div class="hmeter"><i></i></div><div class="frow"><input type="range" class="fader" min="-60" max="12" step="0.5" aria-label="${esc(inp.name)} level"><span class="dbv"></span></div>
+        <div class="routes">${['M', ...BUSES].map(b => `<button class="rb" data-bus="${b}" title="${b === 'M' ? 'Send to master' : 'Send to bus ' + b}">${b}</button>`).join('')}</div>`;
+      host.append(s);
+      stripRefs.set(inp.id, { el: s, n: s.querySelector('.sn'), name: s.querySelector('.sname'), mute: s.querySelector('[data-a=mute]'), solo: s.querySelector('[data-a=solo]'), fx: s.querySelector('[data-a=fx]'), afv: s.querySelector('[data-a=afv]'), meter: s.querySelector('.hmeter'), cover: s.querySelector('.hmeter i'), fader: s.querySelector('.fader'), db: s.querySelector('.dbv'), routes: [...s.querySelectorAll('[data-bus]')] });
+    }
+  }
+  for (const inp of list) {
+    const r = stripRefs.get(inp.id); if (!r) continue;
+    r.n.textContent = inputNum(inp.id);
+    r.name.textContent = inp.name;
+    r.el.classList.toggle('pgm', tl.pgm.has(inp.id));
+    r.mute.className = 'cb' + (inp.audio.mute ? ' red' : '');
+    r.afv.className = 'cb' + (inp.audio.afv ? ' amber' : '');
+    r.solo.className = 'cb' + (inp.audio.solo ? ' amber' : '');
+    const a = inp.audio; r.fx.className = 'cb' + (a.eq.on || a.comp.on || a.gate.on || a.delay ? ' white' : '');
+    r.routes.forEach(b => b.classList.toggle('on', inp.audio.buses.includes(b.dataset.bus)));
+    if (document.activeElement !== r.fader) r.fader.value = inp.audio.db;
+    r.db.textContent = fmtDb(inp.audio.db);
+  }
+  if (document.activeElement !== M.f) M.f.value = S.masterDb;
+  M.db.textContent = fmtDb(S.masterDb);
+  const lb = $('#mListen'); lb.className = 'k' + (S.monitor ? ' green' : '');
+  const ls = $('#mListenSrc'); if (ls.value !== (S.listen || 'M')) ls.value = S.listen || 'M';
+  const used = new Set(); S.inputs.forEach(i => { for (const ch of i.audio.buses) used.add(ch); });
+  $$('#busStrips .bstrip').forEach(el => {
+    const b = el.dataset.b, x = S.buses[b];
+    el.classList.toggle('hidden', !used.has(b) && x.db === 0 && !x.mute && S.listen !== b);
+    const f = el.querySelector('.fader'); if (document.activeElement !== f) f.value = x.db;
+    el.querySelector('[data-a=mute]').className = 'cb' + (x.mute ? ' red' : '');
+  });
+  const fb = $('#mFtbA'); fb.className = 'k' + (S.ftbAudio ? ' amber' : '');
+}
+export function updateMeters() {
+  for (const [id, r] of stripRefs) {
+    const ch = A.ch.get(id); const inp = getInput(id);
+    const lv = ch ? ch.lv : 0;
+    r.cover.style.width = (100 - lv * 100).toFixed(1) + '%';
+    r.meter.classList.toggle('dim', !!inp && (inp.audio.mute || (inp.audio.afv && !tallyCache.pgm.has(id))));
+  }
+  $$('#busStrips .bstrip').forEach(el => { const x = A.bus.get(el.dataset.b); el.querySelector('.hmeter i').style.width = (100 - (x ? x.lv : 0) * 100).toFixed(1) + '%'; });
+  if (M.l) { M.l.style.width = (100 - A.masterLv[0] * 100).toFixed(1) + '%'; M.r.style.width = (100 - A.masterLv[1] * 100).toFixed(1) + '%'; }
+}
+
+/* ====================================================================== */
+/* refresh + per frame                                                     */
+let tallyCache = { pgm: new Set(), pvw: new Set() };
+export function refreshUI() {
+  const tl = tally(); tallyCache = tl;
+  refreshCards(tl);
+  refreshMixer(tl);
+  refreshControls();
+  const pg = getInput(S.pgm), pv = getInput(S.pvw);
+  $('#pgmName').textContent = pg ? pg.name : '';
+  $('#pvwName').textContent = S.next.bkgd ? (pv ? pv.name : '') : (pg ? pg.name + ' (overlay only)' : '');
+  $('#osdTrans').textContent = `${STYLES[S.style]} ${S.rate.toFixed(2)}`;
+  $$('#quickBtns .k').forEach((b, i) => { const q = S.quick[i]; b.innerHTML = `T${i + 1} ${esc(STYLES[q.style])}<small>${(+q.rate).toFixed(2)} s</small>`; });
+  const lit = (el, cls, on) => { el.className = el.className.replace(/\s(red|green|amber|white|blue|blink)\b/g, '') + (on ? ' ' + cls : ''); };
+  lit($('#midAuto'), 'red', !!S.trans);
+  lit($('#recBtn'), 'red', S.rec.state === 'live');
+  lit($('#streamBtn'), S.stream.state === 'live' ? 'red' : 'amber', S.stream.state === 'live' || S.stream.state === 'starting');
+  lit($('#extBtn'), 'white', out.externalOpen('pgm') || out.externalOpen('multi') || out.externalOpen('vertical'));
+  $('#osdRec').classList.toggle('hidden', S.rec.state !== 'live');
+  $('#osdLive').classList.toggle('hidden', S.stream.state !== 'live');
+  const srv = $('#chipServer');
+  srv.textContent = NET.status === 'open' ? 'Server online' : NET.status === 'denied' ? 'Server refused' : 'Server offline';
+  srv.className = 'chip ' + (NET.status === 'open' ? 'ok' : 'bad');
+  $('#pwr').classList.toggle('on', NET.status === 'open');
+  $('#chipRemote').textContent = `Remotes ${(S.clients.remote || 0) + (S.clients.tally || 0)}`;
+  const swn = S.clients.switcher || 0, swc = $('#chipSwitcher');
+  swc.textContent = swn ? `Switcher ${swn > 1 ? swn : 'linked'}` : 'No switcher';
+  swc.className = 'chip ' + (swn ? 'ok' : '');
+  $('#chipGuest').textContent = `Guests ${S.clients.guest || 0}`;
+  $('#gesture').classList.toggle('hidden', !needsGesture());
+  if (openRefresh) openRefresh();
+}
+let lastClock = '', fcount = 0;
+export function frameUI(fps) {
+  frameControls(replayBuffered());
+  if (++fcount % 4) return;
+  const d = new Date();
+  const c = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+  if (c !== lastClock) {
+    lastClock = c; $('#clock').textContent = c;
+    $('#chipFps').textContent = `${fps} fps · ${S.W}x${S.H}`;
+    if (S.rec.state === 'live') { const s = fmtTime((Date.now() - S.rec.t0) / 1000, true); $('#osdRec').textContent = 'REC ' + s; $('#recBtn').textContent = 'Rec ' + s; }
+    else $('#recBtn').textContent = 'Record';
+    if (S.stream.state === 'live' || S.stream.state === 'starting') { const s = fmtTime((Date.now() - S.stream.t0) / 1000, true); $('#osdLive').textContent = 'LIVE ' + s; $('#streamBtn').textContent = (S.stream.state === 'live' ? 'Live ' : 'Connecting ') + s; }
+    else $('#streamBtn').textContent = 'Stream';
+  }
+  for (const inp of S.inputs) {
+    const r = cardRefs.get(inp.id); if (!r || !r.prog) continue;
+    const v = videoEl(inp);
+    const f = v && v.duration && isFinite(v.duration) ? v.currentTime / v.duration : 0;
+    r.prog.style.width = (f * 100).toFixed(1) + '%';
+    if (r.ptime) r.ptime.textContent = v && v.duration && isFinite(v.duration) ? '-' + fmtTime(v.duration - v.currentTime) : '';
+  }
+}
+
+/* ====================================================================== */
+/* dialogs                                                                 */
+let openRefresh = null;
+function dlg(id, cls = '') {
+  let d = document.getElementById(id);
+  if (!d) {
+    d = document.createElement('dialog'); d.id = id;
+    d.addEventListener('close', () => { if (d._onClose) d._onClose(); openRefresh = null; });
+    $('#dialogs').append(d);
+  }
+  d.className = cls;
+  d._onClose = null;
+  return d;
+}
+const busOpts = cur => ['M', 'A', 'B', 'C', 'D', 'E', 'F', 'G'].map(b => `<option value="${b}"${(cur || 'M') === b ? ' selected' : ''}>${b === 'M' ? 'Master mix' : 'Bus ' + b}</option>`).join('');
+const opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(label)}</option>`;
+const opts = (obj, cur) => Object.entries(obj).map(([k, v]) => opt(k, typeof v === 'string' ? v : v.label, k === cur)).join('');
+const inputOpts = (cur, filter = () => true, none = 'None') => opt('', none, !cur) + S.inputs.filter(filter).map(i => opt(i.id, `${inputNum(i.id)}: ${i.name}`, i.id === cur)).join('');
+async function mediaLibrary() { try { const r = await fetch('/api/media'); return r.ok ? r.json() : []; } catch (e) { return []; } }
+
+/* ---------- add input ---------- */
+export function addDialog() {
+  const d = dlg('addDlg', 'wide');
+  const blurb = {
+    camera: 'Webcam, capture card or virtual camera', screen: 'A screen, window or browser tab', video: 'MP4 or WebM file', list: 'Several videos played in order',
+    image: 'PNG, JPG, logo with transparency', title: 'Lower third, ticker, scoreboard, countdown, headline', scene: 'Combine inputs: side by side, grid, picture in picture',
+    color: 'Solid colour', bars: 'Test pattern', clock: 'Live clock', audio: 'Microphone or audio interface', audiofile: 'MP3 or WAV music, jingles, sound effects', netstream: 'SRT, RTSP, RTMP, HLS or UDP from a camera, encoder or another PC', guest: 'A person joining from a phone or laptop',
+    replay: 'Records program so you can replay it slowed down', black: 'Black frame'
+  };
+  d.innerHTML = `<h2>Add input</h2><div class="typegrid">${Object.entries(TYPES).map(([k, v]) => `<button class="k" data-t="${k}">${esc(v)}<br><small style="font:500 11px var(--sans);letter-spacing:0;text-transform:none;opacity:.75">${esc(blurb[k])}</small></button>`).join('')}</div><div class="row-end"><button class="k" id="addCancel">Cancel</button></div>`;
+  d.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => {
+    const t = b.dataset.t;
+    if (t === 'replay' && S.inputs.some(i => i.type === 'replay')) { toast('There is already a replay input.'); return; }
+    d.close();
+    const inp = newInput(t);
+    if (['color', 'bars', 'clock', 'black'].includes(t)) { H.addInput(inp); return; }
+    editInput(inp, true);
+  }));
+  $('#addCancel', d).addEventListener('click', () => d.close());
+  d.showModal();
+}
+
+/* ---------- input editor ---------- */
+export async function editInput(inp, isNew) {
+  if (!inp) return;
+  const d = dlg('inputDlg', 'wide');
+  const T = inp.title, t = inp.type;
+  const [lib, devs] = await Promise.all([
+    ['video', 'list', 'image', 'audiofile'].includes(t) ? mediaLibrary() : [],
+    ['camera', 'audio'].includes(t) ? listDevices() : { cams: [], mics: [] }
+  ]);
+  const libFor = kind => lib.filter(f => f.kind === kind);
+  let typeHtml = '';
+  switch (t) {
+    case 'camera':
+      typeHtml = `<label class="lf">Camera <select id="fCam">${opt('', 'Default camera', !inp.device)}${devs.cams.map(c => opt(c.id, c.label, c.id === inp.device)).join('')}</select></label>
+        <label class="lchk"><input type="checkbox" id="fWithMic" ${inp.withMic ? 'checked' : ''}> Include a microphone with this camera</label>
+        <label class="lf">Microphone <select id="fMic">${opt('', 'Default microphone', !inp.micDevice)}${devs.mics.map(c => opt(c.id, c.label, c.id === inp.micDevice)).join('')}</select></label>
+        ${devs.cams.length && !devs.cams[0].label.trim() ? '' : ''}<p class="hint">Device names appear after the browser has been given camera permission once.</p>`;
+      break;
+    case 'audio':
+      typeHtml = `<label class="lf">Microphone <select id="fMic">${opt('', 'Default microphone', !inp.micDevice)}${devs.mics.map(c => opt(c.id, c.label, c.id === inp.micDevice)).join('')}</select></label>`;
+      break;
+    case 'screen':
+      typeHtml = `<p class="hint">When you press ${isNew ? 'Add input' : 'Share again'}, the browser asks which screen, window or tab to share. Turn on its audio option to bring the sound into the mixer.</p>${isNew ? '' : '<label class="lchk"><input type="checkbox" id="fReshare"> Share again (pick a new screen or window)</label>'}`;
+      break;
+    case 'video':
+      typeHtml = `<label class="lf">From media folder <select id="fLib">${opt('', inp.src ? '(keep current: ' + (inp.srcName || 'file') + ')' : 'Choose a video', true)}${libFor('video').map(f => opt(f.url, f.name)).join('')}</select></label>
+        <label class="lf">Or upload <input type="file" id="fFile" accept="video/*"></label><p class="hint" id="fUp">Files you upload are copied into the TallyStudio/media folder so the project can reopen them.</p>
+        <div class="cols2"><label class="lchk"><input type="checkbox" id="fLoop" ${inp.loop ? 'checked' : ''}> Loop</label><label class="lchk"><input type="checkbox" id="fAuto" ${inp.autoplay ? 'checked' : ''}> Play when taken on air</label>
+        <label class="lchk"><input type="checkbox" id="fRestart" ${inp.restart ? 'checked' : ''}> Start from the beginning when taken on air (if paused)</label></div>`;
+      break;
+    case 'list': {
+      const sel = new Set(inp.list.items.map(i => i.url));
+      typeHtml = `<div class="lf">Videos <div class="libsel" id="fList">${libFor('video').map(f => `<label><input type="checkbox" value="${esc(f.url)}" data-name="${esc(f.name)}" ${sel.has(f.url) ? 'checked' : ''}> ${esc(f.name)}</label>`).join('') || '<span class="hint">No videos in the media folder yet. Upload some below.</span>'}</div></div>
+        <label class="lf">Upload more <input type="file" id="fFiles" accept="video/*" multiple></label><p class="hint" id="fUp">Videos play in the order shown (alphabetical). Uploads go into the media folder.</p>
+        <div class="cols2"><label class="lchk"><input type="checkbox" id="fLoopList" ${inp.list.loop ? 'checked' : ''}> Loop the playlist</label><label class="lchk"><input type="checkbox" id="fAuto" ${inp.autoplay ? 'checked' : ''}> Play when taken on air</label></div>`;
+      break;
+    }
+    case 'netstream':
+      typeHtml = `<label class="lf">Stream address <input type="text" id="fUrl" value="${esc(inp.url)}" placeholder="srt://192.168.1.50:9000" autocomplete="off"></label>
+        <div class="lf">Examples <div class="hint" style="font:400 12.5px/1.6 var(--mono)">srt://192.168.1.50:9000 (connect to a sender)<br>srt://0.0.0.0:9000?mode=listener (a sender connects to this computer)<br>rtsp://user:pass@192.168.1.60:554/stream1 (IP or PTZ camera)<br>rtmp://server/app/key · https://site/live.m3u8 · udp://0.0.0.0:5000</div></div>
+        <p class="hint">FFmpeg on this computer opens the stream and passes it to the studio, with about a second of delay. It reconnects by itself if the stream drops. Each network input uses some CPU for decoding.</p>`;
+      break;
+    case 'audiofile':
+      typeHtml = `<label class="lf">From media folder <select id="fLib">${opt('', inp.src ? '(keep current: ' + (inp.srcName || 'file') + ')' : 'Choose an audio file', true)}${libFor('audio').map(f => opt(f.url, f.name)).join('')}</select></label>
+        <label class="lf">Or upload <input type="file" id="fFile" accept="audio/*"></label><p class="hint" id="fUp">MP3, WAV, AAC or OGG. Uploads go into the media folder.</p>
+        <div class="cols2"><label class="lchk"><input type="checkbox" id="fLoop" ${inp.loop ? 'checked' : ''}> Loop</label><label class="lchk"><input type="checkbox" id="fAuto" ${inp.autoplay ? 'checked' : ''}> Play when taken on air</label></div>`;
+      break;
+    case 'image':
+      typeHtml = `<label class="lf">From media folder <select id="fLib">${opt('', inp.src ? '(keep current: ' + (inp.srcName || 'image') + ')' : 'Choose an image', true)}${libFor('image').map(f => opt(f.url, f.name)).join('')}</select></label>
+        <label class="lf">Or upload <input type="file" id="fFile" accept="image/*"></label><p class="hint" id="fUp">PNG and WebP keep transparency, so logos work as overlays.</p>`;
+      break;
+    case 'color': case 'clock':
+      typeHtml = `<label class="lf">Colour <input type="color" id="fColor" value="${esc(inp.color)}"></label>`;
+      break;
+    case 'scene': {
+      typeHtml = `<label class="lf">Layout <select id="fLayout">${opts(LAYOUTS, inp.layout)}</select></label>
+        ${[0, 1, 2, 3].map(k => `<label class="lf">Layer ${k + 1} <select data-layer="${k}">${inputOpts(inp.layers[k], i => i.id !== inp.id)}</select></label>`).join('')}
+        <label class="lf">Background <input type="color" id="fBg" value="${esc(inp.bg)}"></label>
+        <p class="hint">Layer 1 is at the back. "Stacked full frame" layers inputs on top of each other, for example a camera with a title over it.</p>`;
+      break;
+    }
+    case 'guest': {
+      const ip = (NET.info && NET.info.ips[0]) || 'this-computer-ip';
+      const url = NET.info && NET.info.httpsPort ? `https://${ip}:${NET.info.httpsPort}/guest/` : `http://localhost:${location.port}/guest/`;
+      typeHtml = `<p class="hint">Send the guest this link. They join with their camera and microphone, and hear program audio without their own voice (mix-minus).</p>
+        <div class="urlrow"><code>${esc(url)}</code><button type="button" class="lbtn" data-copy="${esc(url)}">Copy</button></div>
+        <p class="hint">${inp.rt.guestId ? 'A guest is connected to this input.' : 'No guest connected yet. The first guest to join fills a free guest input.'}</p>
+        ${inp.rt.guestId ? '<div class="lbtns"><button type="button" class="lbtn danger" id="fKick">Disconnect guest</button></div>' : ''}`;
+      break;
+    }
+    case 'replay': {
+      const r = S.replay;
+      typeHtml = `<label class="lf">Buffer length <select id="fRSec">${[4, 6, 8, 10, 15, 20, 30].map(s => opt(s, s + ' seconds', s === r.sec)).join('')}</select></label>
+        ${[0, 1, 2, 3].map(a => `<label class="lf">Angle ${'ABCD'[a]} <select data-angle="${a}">${a ? opt('', 'Off', !r.sources[a]) : ''}${opt('pgm', 'Program output', r.sources[a] === 'pgm')}${S.inputs.filter(i => i.type !== 'replay').map(i => opt(i.id, `${inputNum(i.id)}: ${i.name}`, i.id === r.sources[a])).join('')}</select></label>`).join('')}
+        <p class="hint">Record up to four camera angles at once. More angles means a shorter buffer: 30 s for one or two angles, 20 s for three, 12 s for four.</p>
+        <label class="lchk"><input type="checkbox" id="fRTake" ${r.autoTake ? 'checked' : ''}> Take the replay to program when it plays</label>
+        <label class="lchk"><input type="checkbox" id="fRRet" ${r.autoReturn ? 'checked' : ''}> Go back to the previous input when the clip ends</label>
+        <p class="hint">Use Mark then a speed in the Instant replay block (or on the Tally Switcher). Longer buffers use more memory.</p>`;
+      break;
+    }
+    case 'title':
+      typeHtml = `<label class="lf">Template <select id="fTpl">${opts(TITLE_TEMPLATES, T.template)}</select></label>
+        <div data-tpl="lower"><label class="lf">Name <input type="text" data-t="name" maxlength="60"></label><label class="lf">Title <input type="text" data-t="title" maxlength="80"></label></div>
+        <div data-tpl="ticker"><label class="lf">Label <input type="text" data-t="label" maxlength="20"></label><label class="lf">Text <textarea data-t="text" maxlength="600"></textarea></label><label class="lf">Speed <input type="range" data-t="speed" data-num min="30" max="400" step="10"></label></div>
+        <div data-tpl="score"><div class="cols2"><label class="lf">Team A <input type="text" data-t="teamA" maxlength="12"></label><label class="lf">Team B <input type="text" data-t="teamB" maxlength="12"></label>
+          <label class="lf">Score A <input type="number" data-t="scoreA" data-num min="0"></label><label class="lf">Score B <input type="number" data-t="scoreB" data-num min="0"></label>
+          <label class="lf">Colour A <input type="color" data-t="colorA"></label><label class="lf">Colour B <input type="color" data-t="colorB"></label></div>
+          <label class="lf">Period <input type="text" data-t="period" maxlength="10"></label></div>
+        <div data-tpl="countdown"><label class="lf">Label <input type="text" data-t="cdLabel" maxlength="40"></label></div>
+        <div data-tpl="countdown score"><label class="lf">Timer length <input type="text" id="fCdDur" placeholder="mm:ss" value="${fmtTime(T.cd.dur)}"></label><p class="hint" data-tpl="score">On the scoreboard the timer shows in place of the period while it runs.</p></div>
+        <div data-tpl="headline"><label class="lf">Headline <input type="text" data-t="headline" maxlength="60"></label><label class="lf">Subtext <input type="text" data-t="sub" maxlength="90"></label></div>
+        <label class="lf">Accent <input type="color" data-t="accent"></label>
+        <label class="lchk"><input type="checkbox" id="fBgOn" ${T.bg ? 'checked' : ''}> Solid background (off = transparent, for overlays)</label>
+        <label class="lf" id="fBgRow">Background <input type="color" id="fTBg" value="${esc(T.bg || '#0c1216')}"></label>`;
+      break;
+  }
+  const pic = PIC_TYPES.includes(t) ? `<div class="sec"><p class="sectitle">Picture</p>
+      <label class="lf">Zoom <input type="range" id="fZoom" min="1" max="4" step="0.01" value="${inp.zoom}"></label>
+      <label class="lf">Pan left / right <input type="range" id="fPanX" min="-1" max="1" step="0.01" value="${inp.panX}"></label>
+      <label class="lf">Pan up / down <input type="range" id="fPanY" min="-1" max="1" step="0.01" value="${inp.panY}"></label>
+      <div class="cols2"><label class="lf">Crop left <input type="range" data-crop="l" min="0" max="0.45" step="0.005" value="${inp.crop.l}"></label><label class="lf">Crop right <input type="range" data-crop="r" min="0" max="0.45" step="0.005" value="${inp.crop.r}"></label>
+      <label class="lf">Crop top <input type="range" data-crop="t" min="0" max="0.45" step="0.005" value="${inp.crop.t}"></label><label class="lf">Crop bottom <input type="range" data-crop="b" min="0" max="0.45" step="0.005" value="${inp.crop.b}"></label></div>
+      <div class="cols2"><label class="lf">Rotate <select id="fRot">${[0, 90, 180, 270].map(v => opt(v, v + '°', v === (inp.rot || 0))).join('')}</select></label>
+      <div class="lbtns" style="align-items:center"><label class="lchk"><input type="checkbox" id="fFlipH" ${inp.flipH ? 'checked' : ''}> Mirror</label><label class="lchk"><input type="checkbox" id="fFlipV" ${inp.flipV ? 'checked' : ''}> Flip</label></div></div>
+      <div class="lbtns"><button type="button" class="lbtn" id="fPicReset">Reset picture</button></div></div>
+      <div class="sec"><p class="sectitle">Colour correction</p>
+      <label class="lchk"><input type="checkbox" id="fCc" ${inp.cc.on ? 'checked' : ''}> Correct colour</label>
+      <div id="fCcBox"><div class="cols2">${[['bright', 'Brightness'], ['contrast', 'Contrast'], ['sat', 'Saturation'], ['hue', 'Hue'], ['temp', 'Cool / warm']].map(([k, l]) => `<label class="lf">${l} <input type="range" data-cc="${k}" min="-1" max="1" step="0.01" value="${inp.cc[k]}"></label>`).join('')}</div>
+      <div class="lbtns"><button type="button" class="lbtn" id="fCcReset">Reset colour</button><button type="button" class="lbtn" id="fScopes">Open scopes</button></div>
+      <p class="hint">Double-click a slider to reset it. Scopes show the waveform and vectorscope of preview or program.</p></div></div>` : '';
+  const pz = inp.ptz;
+  const ptzSec = ['camera', 'netstream'].includes(t) ? `<div class="sec"><p class="sectitle">PTZ camera</p>
+      <label class="lchk"><input type="checkbox" id="fPtz" ${pz.on ? 'checked' : ''}> This is a PTZ camera (VISCA over IP)</label>
+      <div id="fPtzBox"><div class="cols2"><label class="lf">Camera IP <input type="text" id="fPtzHost" value="${esc(pz.host)}" placeholder="192.168.1.80"></label>
+      <label class="lf">Protocol <select id="fPtzProto">${opt('sony', 'VISCA over IP (Sony, UDP 52381)', pz.proto === 'sony')}${opt('udp', 'VISCA UDP (PTZOptics, 1259)', pz.proto === 'udp')}${opt('tcp', 'VISCA TCP (PTZOptics, 5678)', pz.proto === 'tcp')}</select></label>
+      <label class="lf">Port <input type="number" id="fPtzPort" value="${pz.port || ''}" placeholder="default"></label>
+      <label class="lf">Preset on preview <select id="fPtzPre">${opt(0, 'None', !pz.previewPreset)}${Array.from({ length: 8 }, (_, k) => opt(k + 1, 'Preset ' + (k + 1), pz.previewPreset === k + 1)).join('')}</select></label></div>
+      <div class="lbtns"><button type="button" class="lbtn" id="fPtzPad">Open PTZ controls</button></div>
+      <p class="hint">"Preset on preview" moves the camera when this input goes to preview, so you can duplicate the input once per shot (like virtual PTZ inputs).</p></div></div>` : '';
+  const ck = inp.chroma;
+  const chroma = PIC_TYPES.includes(t) || t === 'scene' ? `<div class="sec"><p class="sectitle">Chroma key</p>
+      <label class="lchk"><input type="checkbox" id="fCk" ${ck.on ? 'checked' : ''}> Key out a colour (green or blue screen)</label>
+      <div id="fCkBox"><label class="lf">Key colour <input type="color" id="fCkColor" value="${esc(ck.key)}"></label>
+      <div class="lf">Presets <div class="lbtns"><button type="button" class="lbtn" data-ck="#00b140">Green screen</button><button type="button" class="lbtn" data-ck="#0047bb">Blue screen</button></div></div>
+      <label class="lf">Similarity <input type="range" id="fCkSim" min="0" max="1" step="0.01" value="${ck.sim}"></label>
+      <label class="lf">Softness <input type="range" id="fCkSoft" min="0" max="1" step="0.01" value="${ck.soft}"></label>
+      <label class="lf">Spill removal <input type="range" id="fCkSpill" min="0" max="1" step="0.01" value="${ck.spill}"></label></div></div>` : '';
+  const audio = AV_TYPES.includes(t) ? `<div class="sec"><p class="sectitle">Audio</p>
+      <label class="lchk"><input type="checkbox" id="fAfv" ${inp.audio.afv ? 'checked' : ''}> Audio follows video (only heard while on air)</label>
+      <label class="lf">Balance <input type="range" id="fBal" min="-1" max="1" step="0.05" value="${inp.audio.bal}"></label>
+      <div class="lf">Send to <div class="lbtns busbtns">${['M', ...BUSES].map(b => `<button type="button" class="lbtn${inp.audio.buses.includes(b) ? ' on' : ''}" data-bus="${b}" title="${b === 'M' ? 'Master' : 'Bus ' + b}">${b}</button>`).join('')}</div></div>
+      <label class="lf">Delay (ms) <input type="number" id="fDelay" min="0" max="1000" step="10" value="${inp.audio.delay}"></label>
+      <label class="lchk"><input type="checkbox" id="fEq" ${inp.audio.eq.on ? 'checked' : ''}> EQ</label>
+      <div id="fEqBox" class="cols2">${[['low', 'Low (120 Hz)'], ['mid', 'Mid (1.2 kHz)'], ['high', 'High (7 kHz)']].map(([k, l]) => `<label class="lf">${l} <input type="range" data-eq="${k}" min="-15" max="15" step="0.5" value="${inp.audio.eq[k]}"></label>`).join('')}</div>
+      <label class="lchk"><input type="checkbox" id="fComp" ${inp.audio.comp.on ? 'checked' : ''}> Compressor</label>
+      <div id="fCompBox" class="cols2"><label class="lf">Threshold (dB) <input type="range" id="fCompT" min="-60" max="0" step="1" value="${inp.audio.comp.threshold}"></label><label class="lf">Ratio <input type="range" id="fCompR" min="1" max="20" step="0.5" value="${inp.audio.comp.ratio}"></label></div>
+      <label class="lchk"><input type="checkbox" id="fGate" ${inp.audio.gate.on ? 'checked' : ''}> Noise gate</label>
+      <div id="fGateBox"><label class="lf">Gate threshold (dB) <input type="range" id="fGateT" min="-80" max="-10" step="1" value="${inp.audio.gate.threshold}"></label></div>
+      <p class="hint">EQ, compressor and gate work on this input only. Double-click a slider to reset it. Buses A–G are separate mixes you can listen to, record or stream.</p></div>` : '';
+
+  d.innerHTML = `<form method="dialog" novalidate>
+    <h2>${isNew ? 'Add' : 'Edit'}: ${esc(TYPES[t])}${isNew ? '' : ' · input ' + inputNum(inp.id)}</h2>
+    <div class="lcd">
+      <label class="lf">Name <input type="text" id="fName" maxlength="24" value="${esc(inp.name)}"></label>
+      ${typeHtml}${pic}${chroma}${ptzSec}${audio}
+      <div class="sec"><p class="sectitle">GO button and triggers</p>
+        <label class="lf">GO actions <textarea id="fGo" rows="3" placeholder="Empty: preview this input, then Auto" spellcheck="false" style="font:400 13px/1.5 var(--mono)">${esc(inp.go || '')}</textarea></label>
+        <div id="fTrig"></div>
+        <div class="lbtns"><button type="button" class="lbtn" id="fTrigAdd">Add trigger</button></div>
+        <p class="hint">One function per line, written like the HTTP API: <code>OverlayInput1In Input=4</code>, <code>Wait 2000</code>, <code>SetText Input=3 Value="Hello"</code>. {input} means this input. Triggers run when something happens to this input.</p></div>
+      <p class="err" id="fErr" role="alert"></p>
+    </div>
+    <div class="row-end">
+      ${isNew ? '' : '<button type="button" class="k sp" id="fDel">Delete</button><button type="button" class="k" id="fDup">Duplicate</button>'}
+      <button type="button" class="k" id="fCancel">${isNew ? 'Cancel' : 'Close'}</button>
+      <button type="submit" class="k green" id="fApply">${isNew ? 'Add input' : 'Apply'}</button>
+    </div></form>`;
+
+  const live = (sel, fn, ev = 'input') => { const el = $(sel, d); if (el) el.addEventListener(ev, () => { fn(el); changed(); }); return el; };
+  live('#fName', el => { inp.name = el.value.trim().slice(0, 24) || inp.name; });
+  live('#fColor', el => { inp.color = el.value; });
+  live('#fBg', el => { inp.bg = el.value; });
+  live('#fLayout', el => { inp.layout = el.value; }, 'change');
+  d.querySelectorAll('[data-layer]').forEach(s => s.addEventListener('change', () => {
+    const arr = [0, 1, 2, 3].map(k => d.querySelector(`[data-layer="${k}"]`).value || null);
+    while (arr.length && !arr[arr.length - 1]) arr.pop();
+    inp.layers = arr.filter(Boolean); changed();
+  }));
+  // video options
+  live('#fLoop', el => { inp.loop = el.checked; const v = videoEl(inp); if (v && (t === 'video' || t === 'audiofile')) v.loop = el.checked; }, 'change');
+  live('#fAuto', el => { inp.autoplay = el.checked; }, 'change');
+  live('#fRestart', el => { inp.restart = el.checked; }, 'change');
+  live('#fLoopList', el => { inp.list.loop = el.checked; }, 'change');
+  // replay
+  live('#fRSec', el => { S.replay.sec = +el.value; }, 'change');
+  d.querySelectorAll('[data-angle]').forEach(sel => sel.addEventListener('change', () => {
+    const list = [0, 1, 2, 3].map(a => d.querySelector(`[data-angle="${a}"]`).value).filter(Boolean);
+    S.replay.sources = list.length ? list : ['pgm']; S.replay.source = S.replay.sources[0]; S.replay.angle = 0; changed();
+  }));
+  live('#fRTake', el => { S.replay.autoTake = el.checked; }, 'change');
+  live('#fRRet', el => { S.replay.autoReturn = el.checked; }, 'change');
+  // titles
+  if (t === 'title') {
+    const showTpl = () => d.querySelectorAll('[data-tpl]').forEach(g => g.classList.toggle('hidden', !g.dataset.tpl.split(' ').includes(T.template)));
+    d.querySelectorAll('[data-t]').forEach(el => {
+      const k = el.dataset.t;
+      el.value = T[k] ?? '';
+      el.addEventListener('input', () => { T[k] = el.hasAttribute('data-num') ? +el.value || 0 : el.value; changed(); });
+    });
+    live('#fTpl', el => { T.template = el.value; showTpl(); }, 'change');
+    live('#fCdDur', el => {
+      const m = /^(?:(\d+):)?(\d+)(?::(\d+))?$/.exec(el.value.trim()); if (!m) return;
+      const parts = el.value.trim().split(':').map(Number);
+      const sec = parts.reduce((a, b) => a * 60 + b, 0);
+      if (sec > 0) { T.cd.dur = sec; if (!T.cd.run) T.cd.left = sec; }
+    });
+    const bgRow = $('#fBgRow', d);
+    const syncBg = () => { bgRow.classList.toggle('hidden', !$('#fBgOn', d).checked); };
+    live('#fBgOn', el => { T.bg = el.checked ? $('#fTBg', d).value : ''; syncBg(); }, 'change');
+    live('#fTBg', el => { if ($('#fBgOn', d).checked) T.bg = el.value; });
+    showTpl(); syncBg();
+  }
+  // picture
+  live('#fZoom', el => { inp.zoom = +el.value; });
+  live('#fPanX', el => { inp.panX = +el.value; });
+  live('#fPanY', el => { inp.panY = +el.value; });
+  live('#fPicReset', () => {
+    Object.assign(inp, { zoom: 1, panX: 0, panY: 0, rot: 0, flipH: false, flipV: false }); inp.crop = { l: 0, r: 0, t: 0, b: 0 };
+    $('#fZoom', d).value = 1; $('#fPanX', d).value = 0; $('#fPanY', d).value = 0; $('#fRot', d).value = 0; $('#fFlipH', d).checked = $('#fFlipV', d).checked = false;
+    d.querySelectorAll('[data-crop]').forEach(el => { el.value = 0; });
+  }, 'click');
+  d.querySelectorAll('[data-crop]').forEach(el => { el.addEventListener('input', () => { inp.crop[el.dataset.crop] = +el.value; changed(); }); el.addEventListener('dblclick', () => { el.value = 0; inp.crop[el.dataset.crop] = 0; changed(); }); });
+  live('#fRot', el => { inp.rot = +el.value; }, 'change');
+  live('#fFlipH', el => { inp.flipH = el.checked; }, 'change');
+  live('#fFlipV', el => { inp.flipV = el.checked; }, 'change');
+  const ccBox = $('#fCcBox', d);
+  const syncCc = () => ccBox && ccBox.classList.toggle('hidden', !inp.cc.on);
+  live('#fCc', el => { inp.cc.on = el.checked; syncCc(); }, 'change');
+  d.querySelectorAll('[data-cc]').forEach(el => { el.addEventListener('input', () => { inp.cc[el.dataset.cc] = +el.value; changed(); }); el.addEventListener('dblclick', () => { el.value = 0; inp.cc[el.dataset.cc] = 0; changed(); }); });
+  live('#fCcReset', () => { for (const k of ['bright', 'contrast', 'sat', 'hue', 'temp']) inp.cc[k] = 0; d.querySelectorAll('[data-cc]').forEach(el => { el.value = 0; }); }, 'click');
+  live('#fScopes', () => H.openScopes && H.openScopes(), 'click');
+  syncCc();
+  // chroma
+  const ckBox = $('#fCkBox', d);
+  const syncCk = () => ckBox && ckBox.classList.toggle('hidden', !inp.chroma.on);
+  live('#fCk', el => { inp.chroma.on = el.checked; syncCk(); }, 'change');
+  live('#fCkColor', el => { inp.chroma.key = el.value; });
+  live('#fCkSim', el => { inp.chroma.sim = +el.value; });
+  live('#fCkSoft', el => { inp.chroma.soft = +el.value; });
+  live('#fCkSpill', el => { inp.chroma.spill = +el.value; });
+  d.querySelectorAll('[data-ck]').forEach(b => b.addEventListener('click', () => { inp.chroma.key = b.dataset.ck; $('#fCkColor', d).value = b.dataset.ck; changed(); }));
+  syncCk();
+  // audio
+  live('#fAfv', el => { inp.audio.afv = el.checked; }, 'change');
+  live('#fBal', el => { inp.audio.bal = +el.value; });
+  d.querySelectorAll('[data-bus]').forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.bus, a = inp.audio;
+    a.buses = a.buses.includes(k) ? a.buses.split(k).join('') : a.buses + k;
+    b.classList.toggle('on', a.buses.includes(k)); changed();
+  }));
+  live('#fDelay', el => { inp.audio.delay = clamp(+el.value || 0, 0, 1000); });
+  const fxBox = (cb, box, obj) => { const c = $(cb, d), bx = $(box, d); if (!c) return; const sync = () => bx.classList.toggle('hidden', !c.checked); c.addEventListener('change', () => { obj.on = c.checked; sync(); changed(); }); sync(); };
+  if (AV_TYPES.includes(t)) {
+    fxBox('#fEq', '#fEqBox', inp.audio.eq); fxBox('#fComp', '#fCompBox', inp.audio.comp); fxBox('#fGate', '#fGateBox', inp.audio.gate);
+    d.querySelectorAll('[data-eq]').forEach(el => { el.addEventListener('input', () => { inp.audio.eq[el.dataset.eq] = +el.value; changed(); }); el.addEventListener('dblclick', () => { el.value = 0; inp.audio.eq[el.dataset.eq] = 0; changed(); }); });
+    live('#fCompT', el => { inp.audio.comp.threshold = +el.value; });
+    live('#fCompR', el => { inp.audio.comp.ratio = +el.value; });
+    live('#fGateT', el => { inp.audio.gate.threshold = +el.value; });
+  }
+  // GO and triggers
+  live('#fGo', el => { inp.go = el.value; });
+  const trigBox = $('#fTrig', d);
+  const drawTrig = () => {
+    trigBox.innerHTML = inp.triggers.map((tr, k) => `<div class="trig" data-k="${k}">
+      <select data-f="on" aria-label="When">${Object.entries(auto.TRIGGERS).map(([v, l]) => opt(v, l, tr.on === v)).join('')}</select>
+      <input type="number" data-f="value" value="${esc(tr.value ?? 10)}" min="1" max="3600" aria-label="Seconds left" class="${tr.on === 'cdleft' ? '' : 'hidden'}" style="width:70px">
+      <textarea data-f="action" rows="2" spellcheck="false" placeholder="OverlayInput2Out" aria-label="Actions">${esc(tr.action || '')}</textarea>
+      <button type="button" class="lbtn danger" data-del aria-label="Remove trigger">✕</button></div>`).join('');
+    trigBox.querySelectorAll('.trig').forEach(row => {
+      const tr = inp.triggers[+row.dataset.k];
+      row.querySelectorAll('[data-f]').forEach(el => el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+        tr[el.dataset.f] = el.dataset.f === 'value' ? +el.value : el.value; changed();
+        if (el.dataset.f === 'on') drawTrig();
+      }));
+      row.querySelector('[data-del]').addEventListener('click', () => { inp.triggers.splice(+row.dataset.k, 1); drawTrig(); changed(); });
+    });
+  };
+  if (!Array.isArray(inp.triggers)) inp.triggers = [];
+  drawTrig();
+  $('#fTrigAdd', d).addEventListener('click', () => { inp.triggers.push({ on: 'in', action: '', value: 10 }); drawTrig(); changed(); });
+  // PTZ
+  const pzBox = $('#fPtzBox', d);
+  const syncPz = () => pzBox && pzBox.classList.toggle('hidden', !inp.ptz.on);
+  live('#fPtz', el => { inp.ptz.on = el.checked; syncPz(); }, 'change');
+  live('#fPtzHost', el => { inp.ptz.host = el.value.trim(); });
+  live('#fPtzProto', el => { inp.ptz.proto = el.value; }, 'change');
+  live('#fPtzPort', el => { inp.ptz.port = +el.value || 0; });
+  live('#fPtzPre', el => { inp.ptz.previewPreset = +el.value; }, 'change');
+  live('#fPtzPad', () => ptzPad(inp), 'click');
+  syncPz();
+  // guest
+  d.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => copy(b.dataset.copy)));
+  live('#fKick', () => { kickGuest(inp); d.close(); }, 'click');
+  // camera mic toggle
+  const wm = $('#fWithMic', d); if (wm) { const sync = () => { $('#fMic', d).disabled = !wm.checked; }; wm.addEventListener('change', sync); sync(); }
+
+  // uploads
+  let pendingSrc = null;
+  const up = $('#fUp', d), err = $('#fErr', d), applyBtn = $('#fApply', d);
+  const doUpload = async file => {
+    applyBtn.disabled = true;
+    try {
+      const r = await upload(file, { onProgress: f => { up.textContent = `Uploading ${file.name}: ${Math.round(f * 100)}%`; } });
+      up.textContent = `Uploaded ${r.name}`;
+      return { url: r.url, name: r.name };
+    } catch (e) {
+      up.textContent = 'Upload failed, using the file directly (it will not reopen with the project).';
+      return { url: URL.createObjectURL(file), name: file.name };
+    } finally { applyBtn.disabled = false; }
+  };
+  const ff = $('#fFile', d);
+  if (ff) ff.addEventListener('change', async () => { const f = ff.files[0]; if (f) pendingSrc = await doUpload(f); });
+  const ffs = $('#fFiles', d);
+  if (ffs) ffs.addEventListener('change', async () => {
+    const box = $('#fList', d);
+    for (const f of ffs.files) {
+      const r = await doUpload(f);
+      if (box.querySelector('.hint')) box.innerHTML = '';
+      box.insertAdjacentHTML('beforeend', `<label><input type="checkbox" value="${esc(r.url)}" data-name="${esc(r.name)}" checked> ${esc(r.name)}</label>`);
+    }
+  });
+
+  $('#fCancel', d).addEventListener('click', () => d.close());
+  if (!isNew) {
+    $('#fDel', d).addEventListener('click', () => {
+      if (!confirm(`Delete input ${inputNum(inp.id)} "${inp.name}"?`)) return;
+      d.close(); H.removeInput(inp);
+    });
+    $('#fDup', d).addEventListener('click', () => {
+      const copyIn = newInput(inp.type, JSON.parse(JSON.stringify(Object.assign({}, inp, { rt: undefined, id: undefined, name: inp.name + ' copy' }))));
+      d.close(); H.addInput(copyIn);
+    });
+  }
+  d.querySelector('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    err.textContent = '';
+    let need = isNew;
+    if (t === 'camera') {
+      const cam = $('#fCam', d).value, mic = $('#fMic', d).value, wmic = $('#fWithMic', d).checked;
+      if (cam !== inp.device || mic !== inp.micDevice || wmic !== inp.withMic || !inp.rt.stream) need = true;
+      Object.assign(inp, { device: cam, micDevice: mic, withMic: wmic });
+    }
+    if (t === 'audio') { const mic = $('#fMic', d).value; if (mic !== inp.micDevice || !inp.rt.stream) need = true; inp.micDevice = mic; }
+    if (t === 'screen' && ($('#fReshare', d) || {}).checked) need = true;
+    if (t === 'netstream') {
+      const u = $('#fUrl', d).value.trim();
+      if (!/^(srt|rtsps?|rtmps?|udp|rtp|https?|tcp):\/\//i.test(u)) { err.textContent = 'Type an address that starts with srt://, rtsp://, rtmp://, udp:// or https://'; return; }
+      if (u !== inp.url || !inp.rt.el) need = true;
+      inp.url = u;
+    }
+    if (t === 'video' || t === 'image' || t === 'audiofile') {
+      const libv = $('#fLib', d).value;
+      const src = pendingSrc || (libv ? { url: libv, name: decodeURIComponent(libv.split('/').pop()) } : null);
+      if (src) { inp.src = src.url; inp.srcName = src.name; need = true; }
+      if (!inp.src) { err.textContent = t === 'image' ? 'Choose or upload an image.' : t === 'audiofile' ? 'Choose or upload an audio file.' : 'Choose or upload a video.'; return; }
+      if (isNew && inp.name === newInput(t).name.replace(/\s\d+$/, '') && inp.srcName) inp.name = inp.srcName.replace(/\.[^.]+$/, '').slice(0, 24);
+    }
+    if (t === 'list') {
+      const items = [...d.querySelectorAll('#fList input:checked')].map(c => ({ url: c.value, name: c.dataset.name }));
+      const before = JSON.stringify(inp.list.items);
+      inp.list.items = items;
+      if (JSON.stringify(items) !== before) { inp.list.index = 0; need = true; }
+    }
+    if (isNew) {
+      applyBtn.disabled = true; applyBtn.textContent = 'Connecting';
+      try { await activate(inp, { gesture: true }); }
+      catch (e2) {
+        applyBtn.disabled = false; applyBtn.textContent = 'Add input';
+        err.textContent = friendly(e2);
+        if (t !== 'screen' && t !== 'camera' && t !== 'audio' && t !== 'netstream') return;
+        if (!confirm(friendly(e2) + '\n\nAdd the input anyway? You can fix it later.')) return;
+      }
+      d.close(); H.addInput(inp, { activated: true });
+      return;
+    }
+    if (need) {
+      applyBtn.disabled = true; applyBtn.textContent = 'Connecting';
+      try { await activate(inp, { gesture: true }); }
+      catch (e2) { err.textContent = friendly(e2); applyBtn.disabled = false; applyBtn.textContent = 'Apply'; return; }
+    }
+    d.close(); changed();
+  });
+  d.showModal();
+}
+
+/* ---------- replay events ---------- */
+export function replayDialog() {
+  const d = dlg('replayDlg', 'wide');
+  d.innerHTML = `<h2>Instant replay</h2><div class="lcd">
+    <div class="lbtns"><button class="lbtn" id="rpIn">Mark In</button><button class="lbtn" id="rpOut">Mark Out</button><button class="lbtn" id="rpAll">Play all as highlights</button><button class="lbtn" id="rpQuad">Quad view</button><button class="lbtn" id="rpLive">Live</button></div>
+    <div class="lf">Angle <div class="lbtns" id="rpAngles"></div></div>
+    <div class="lf">Speed <div class="lbtns">${[1, 0.75, 0.5, 0.33, 0.25].map(v => `<button class="lbtn" data-sp="${v}">${Math.round(v * 100)}%</button>`).join('')}</div></div>
+    <div class="sec"><p class="sectitle">Events</p><div class="plist" id="rpList"></div>
+    <p class="hint">Mark In and Mark Out save an event while the buffer keeps recording. Events stay playable until they leave the buffer (set its length on the replay input). Rename an event and add tags to find it later.</p></div>
+  </div><div class="row-end"><button class="k" id="rpClose">Close</button></div>`;
+  $('#rpIn', d).addEventListener('click', () => sw.replayMarkIn());
+  $('#rpOut', d).addEventListener('click', () => { sw.replayMarkOut(); fill(); });
+  $('#rpAll', d).addEventListener('click', () => sw.replayPlayAll());
+  $('#rpQuad', d).addEventListener('click', () => sw.replayQuad());
+  $('#rpLive', d).addEventListener('click', () => sw.replayLive());
+  d.querySelectorAll('[data-sp]').forEach(b => b.addEventListener('click', () => { S.replay.speed = +b.dataset.sp; changed(); }));
+  $('#rpClose', d).addEventListener('click', () => d.close());
+  let sig = '';
+  const fill = () => {
+    const evs = sw.replayEvents();
+    const s2 = JSON.stringify(evs.map(e => [e.id, e.alive, e.name, e.tags, e.angle, S.replay.playing]));
+    if (s2 === sig) return; sig = s2;
+    const src = S.replay.sources;
+    $('#rpList', d).innerHTML = evs.map(e => `<div data-ev="${e.id}"><span style="flex:0 0 auto;font:400 12px var(--mono);color:${e.alive ? 'var(--amber-hot)' : '#59636c'}">${e.sec.toFixed(1)} s</span>
+      <input type="text" data-k="name" value="${esc(e.name)}" maxlength="40" aria-label="Event name" style="flex:1;min-width:0;background:#111820;border:1px solid var(--lcd-line);border-radius:3px;color:var(--lcd-ink);min-height:28px;padding:0 6px">
+      <input type="text" data-k="tags" value="${esc(e.tags)}" placeholder="tags" maxlength="40" aria-label="Event tags" style="width:110px;background:#111820;border:1px solid var(--lcd-line);border-radius:3px;color:var(--lcd-ink);min-height:28px;padding:0 6px">
+      <select data-k="angle" aria-label="Event angle" style="background:#111820;border:1px solid var(--lcd-line);border-radius:3px;color:var(--lcd-ink);min-height:28px">${src.map((x, a) => opt(a, 'ABCD'[a], a === e.angle)).join('')}</select>
+      <button class="lbtn${S.replay.playing === e.id ? ' on' : ''}" data-play ${e.alive ? '' : 'disabled title="Left the buffer"'}>Play</button><button class="lbtn danger" data-del aria-label="Delete event">✕</button></div>`).join('') || '<span class="hint">No events yet.</span>';
+    d.querySelectorAll('[data-ev]').forEach(row => {
+      const id = +row.dataset.ev, ev = S.replay.events.find(x => x.id === id);
+      row.querySelector('[data-play]').addEventListener('click', () => sw.replayPlayEvent(id));
+      row.querySelector('[data-del]').addEventListener('click', () => { sw.replayDeleteEvent(id); });
+      row.querySelectorAll('[data-k]').forEach(el => el.addEventListener('change', () => { if (!ev) return; ev[el.dataset.k] = el.dataset.k === 'angle' ? +el.value : el.value; changed(); }));
+    });
+  };
+  openRefresh = () => {
+    const src = S.replay.sources, box = $('#rpAngles', d);
+    if (box.childElementCount !== src.length) box.innerHTML = src.map((x, a) => `<button class="lbtn" data-ang="${a}">${'ABCD'[a]}: ${esc(x === 'pgm' ? 'Program' : (getInput(x) || { name: '?' }).name)}</button>`).join('');
+    box.querySelectorAll('[data-ang]').forEach(b => { b.classList.toggle('on', +b.dataset.ang === (S.replay.angle || 0)); b.onclick = () => sw.replayAngle(+b.dataset.ang); });
+    $('#rpQuad', d).classList.toggle('on', !!S.replay.quad);
+    $('#rpIn', d).classList.toggle('on', S.replay.markIn != null);
+    $('#rpLive', d).classList.toggle('on', S.replay.state === 'rec');
+    d.querySelectorAll('[data-sp]').forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.sp - S.replay.speed) < 0.01));
+    if (!d.contains(document.activeElement) || !document.activeElement.matches('input,select')) fill();
+  };
+  openRefresh();
+  d.showModal();
+}
+
+/* ---------- overlay settings ---------- */
+function overlaySettings(i) {
+  const o = S.ovl[i], d = dlg('ovlDlg');
+  d.innerHTML = `<h2>Overlay ${i + 1}</h2><div class="lcd">
+    <label class="lf">Input <select id="oIn">${inputOpts(o.input, () => true, 'Empty')}</select></label>
+    <label class="lf">Layout <select id="oLay">${opt('full', 'Full frame', o.layout === 'full')}${opt('pip', 'Picture in picture', o.layout === 'pip')}</select></label>
+    <div id="oPip"><label class="lf">Position <select id="oPos">${opts({ tl: 'Top left', tr: 'Top right', c: 'Centre', bl: 'Bottom left', br: 'Bottom right' }, o.pos)}</select></label>
+    <label class="lf">Size <input type="range" id="oSize" min="0.12" max="0.7" step="0.01" value="${o.size}"></label>
+    <label class="lchk"><input type="checkbox" id="oBorder" ${o.border ? 'checked' : ''}> White border</label></div>
+    <label class="lf">Transition <select id="oTr">${opts(OVL_TRANS, o.trans || 'fade')}</select></label>
+    <label class="lf" id="oDurRow">Duration <select id="oDur">${[0.25, 0.5, 0.75, 1, 1.5, 2, 3].map(v => opt(v, v + ' s', v === o.dur)).join('')}</select></label>
+    <div id="oStRow"><label class="lf">Stinger video <select id="oSt">${inputOpts(o.stinger, x => ['video', 'list'].includes(x.type), 'None')}</select></label>
+    <label class="lf">Cut point <input type="range" id="oStCut" min="0.1" max="0.9" step="0.05" value="${o.stCut || 0.5}"></label>
+    <p class="hint">The stinger plays over everything and the overlay appears (or goes) at the cut point.</p></div>
+    <p class="hint">Titles with a transparent background work best as full-frame overlays. Overlay 1 can also be taken in or out with the main transition: press Ovl 1 under Next transition.</p>
+  </div><div class="row-end"><button class="k" id="oClose">Close</button></div>`;
+  const sync = () => {
+    $('#oPip', d).classList.toggle('hidden', o.layout !== 'pip');
+    $('#oStRow', d).classList.toggle('hidden', o.trans !== 'stinger');
+    $('#oDurRow', d).classList.toggle('hidden', o.trans === 'stinger' || o.trans === 'cut');
+  };
+  $('#oTr', d).addEventListener('change', e => { o.trans = e.target.value; sync(); changed(); });
+  $('#oSt', d).addEventListener('change', e => { o.stinger = e.target.value || null; changed(); });
+  $('#oStCut', d).addEventListener('input', e => { o.stCut = +e.target.value; });
+  $('#oIn', d).addEventListener('change', e => { sw.ovlAssign(i, e.target.value || null); });
+  $('#oLay', d).addEventListener('change', e => { o.layout = e.target.value; sync(); changed(); });
+  $('#oPos', d).addEventListener('change', e => { o.pos = e.target.value; changed(); });
+  $('#oSize', d).addEventListener('input', e => { o.size = +e.target.value; changed(); });
+  $('#oBorder', d).addEventListener('change', e => { o.border = e.target.checked; changed(); });
+  $('#oDur', d).addEventListener('change', e => { o.dur = +e.target.value; changed(); });
+  $('#oClose', d).addEventListener('click', () => d.close());
+  sync(); d.showModal();
+}
+
+/* ---------- transition settings ---------- */
+function transSettings() {
+  const d = dlg('transDlg', 'wide');
+  const vids = i => ['video', 'list'].includes(i.type);
+  d.innerHTML = `<h2>Transitions</h2><div class="lcd">
+    <p class="sectitle">Main transition (Auto and T-bar)</p>
+    <div class="cols2"><label class="lf">Style <select id="tStyle">${opts(STYLES, S.style)}</select></label>
+    <label class="lf">Rate (s) <input type="number" id="tRate" min="0.05" max="10" step="0.05" value="${S.rate}"></label>
+    <label class="lf">Wipe pattern <select id="tWipe">${opts(WIPES, S.wipe)}</select></label>
+    <label class="lf">Dip colour <input type="color" id="tDip" value="${esc(S.dip)}"></label></div>
+    <div class="sec"><p class="sectitle">Stinger</p>
+    <label class="lf">Stinger video <select id="tSting">${inputOpts(S.stinger, vids, 'None')}</select></label>
+    <label class="lf">Cut point <input type="range" id="tCut" min="0.1" max="0.9" step="0.05" value="${S.stingerCut}"></label>
+    <p class="hint">Add a video input (WebM with transparency works best), then pick it here. The cut to the new shot happens at the cut point, usually when the stinger covers the screen.</p></div>
+    <div class="sec"><p class="sectitle">Quick play buttons T1 to T4</p>
+    ${S.quick.map((q, i) => `<div class="cols2" style="grid-template-columns:40px 1fr 1fr 110px"><b style="align-self:center;font:700 14px var(--cond)">T${i + 1}</b>
+      <select data-q="${i}" data-k="style">${opts(STYLES, q.style)}</select><select data-q="${i}" data-k="wipe">${opts(WIPES, q.wipe)}</select>
+      <input type="number" data-q="${i}" data-k="rate" min="0.05" max="10" step="0.05" value="${q.rate}" aria-label="T${i + 1} rate"></div>`).join('')}</div>
+    <label class="lchk"><input type="checkbox" id="tFtbA" ${S.ftbAudio ? 'checked' : ''}> Fade audio with fade to black</label>
+  </div><div class="row-end"><button class="k" id="tClose">Close</button></div>`;
+  d.querySelectorAll('[data-q] , select[data-q], input[data-q]').forEach(el => {
+    el.style.cssText = 'background:#111820;border:1px solid var(--lcd-line);border-radius:3px;min-height:34px;padding:0 8px;color:var(--lcd-ink);min-width:0';
+    el.addEventListener('input', () => { const q = S.quick[+el.dataset.q]; q[el.dataset.k] = el.dataset.k === 'rate' ? clamp(+el.value || 1, 0.05, 10) : el.value; changed(); });
+  });
+  $('#tStyle', d).addEventListener('change', e => { S.style = e.target.value; changed(); });
+  $('#tRate', d).addEventListener('input', e => { S.rate = clamp(+e.target.value || 1, 0.05, 10); changed(); });
+  $('#tWipe', d).addEventListener('change', e => { S.wipe = e.target.value; changed(); });
+  $('#tDip', d).addEventListener('input', e => { S.dip = e.target.value; });
+  $('#tSting', d).addEventListener('change', e => { S.stinger = e.target.value || null; changed(); });
+  $('#tCut', d).addEventListener('input', e => { S.stingerCut = +e.target.value; });
+  $('#tFtbA', d).addEventListener('change', e => { S.ftbAudio = e.target.checked; changed(); });
+  $('#tClose', d).addEventListener('click', () => d.close());
+  d.showModal();
+}
+
+/* ---------- streaming ---------- */
+const SERVICES = {
+  custom: { label: 'Custom RTMP / SRT', url: '' },
+  youtube: { label: 'YouTube', url: 'rtmp://a.rtmp.youtube.com/live2' },
+  facebook: { label: 'Facebook', url: 'rtmps://live-api-s.facebook.com:443/rtmp' },
+  twitch: { label: 'Twitch', url: 'rtmp://live.twitch.tv/app' },
+  kick: { label: 'Kick', url: '' }
+};
+function streamDialog() {
+  const d = dlg('streamDlg', 'wide');
+  const s = out.streamSettings();
+  const svcOf = url => (Object.entries(SERVICES).find(([k, v]) => v.url && v.url === url) || ['custom'])[0];
+  d.innerHTML = `<h2>Stream</h2><div class="lcd">
+    <p class="hint">Sends program to up to five destinations at once through FFmpeg on this computer. Paste the server URL and the stream key from your platform's live dashboard.</p>
+    ${s.dests.map((x, i) => `<div class="dest"><select data-svc="${i}" aria-label="Destination ${i + 1} service">${Object.entries(SERVICES).map(([k, v]) => opt(k, v.label, k === svcOf(x.url))).join('')}</select>
+      <input type="text" data-url="${i}" placeholder="rtmp://server/app" value="${esc(x.url)}" aria-label="Destination ${i + 1} URL"><input type="password" data-key="${i}" placeholder="Stream key" value="${esc(x.key)}" aria-label="Destination ${i + 1} stream key" autocomplete="off"></div>`).join('')}
+    <div class="sec cols2">
+      <label class="lf">Quality <select id="sQ">${[[2500, '720p low (2.5 Mbps)'], [4500, '720p / 1080p (4.5 Mbps)'], [6000, '1080p (6 Mbps)'], [9000, '1080p high (9 Mbps)']].map(([v, l]) => opt(v, l, v === s.vbit)).join('')}${[2500, 4500, 6000, 9000].includes(s.vbit) ? '' : opt(s.vbit, s.vbit + ' kbps', true)}</select></label>
+      <label class="lf">Audio <select id="sA">${[96, 128, 160, 192, 256].map(v => opt(v, v + ' kbps', v === s.abit)).join('')}</select></label>
+      <label class="lf">Encoder speed <select id="sP">${['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'].map(v => opt(v, v, v === s.preset)).join('')}</select></label>
+      <label class="lf">Picture <select id="sV">${opt('pgm', 'Program (16:9)', s.video !== 'vertical')}${opt('vertical', 'Vertical 9:16 (crop of program)', s.video === 'vertical')}</select></label>
+      <label class="lf">Sound <select id="sAu">${busOpts(s.audio)}</select></label>
+      <label class="lf">Video <select id="sE">${opt('x264', 'Encode with x264 (recommended)', s.encode !== 'copy')}${opt('copy', 'Pass through browser H.264 (less CPU)', s.encode === 'copy')}</select></label>
+    </div>
+    <label class="lchk"><input type="checkbox" id="sRem" ${s.remember ? 'checked' : ''}> Remember stream keys on this computer</label>
+    <div class="sec"><p class="sectitle">Status</p><div class="sstat" id="sStat"></div></div>
+  </div><div class="row-end"><button class="k sp" id="sSave">Save</button><button class="k" id="sClose">Close</button><button class="k red" id="sGo">Start streaming</button></div>`;
+  const read = () => ({
+    dests: s.dests.map((_, i) => ({ url: d.querySelector(`[data-url="${i}"]`).value.trim(), key: d.querySelector(`[data-key="${i}"]`).value.trim() })),
+    video: $('#sV', d).value, audio: $('#sAu', d).value,
+    vbit: +$('#sQ', d).value, abit: +$('#sA', d).value, preset: $('#sP', d).value, encode: $('#sE', d).value, remember: $('#sRem', d).checked
+  });
+  d.querySelectorAll('[data-svc]').forEach(sel => sel.addEventListener('change', () => { const u = SERVICES[sel.value].url; if (u) d.querySelector(`[data-url="${sel.dataset.svc}"]`).value = u; }));
+  $('#sSave', d).addEventListener('click', () => { out.saveStreamSettings(read()); toast('Stream settings saved'); });
+  $('#sClose', d).addEventListener('click', () => d.close());
+  $('#sGo', d).addEventListener('click', () => {
+    if (out.streaming()) { out.stopStream(); return; }
+    const st = read(); out.saveStreamSettings(st); out.startStream(st);
+  });
+  openRefresh = () => {
+    const st = S.stream, ff = NET.info ? (NET.info.ffmpeg ? 'FFmpeg ready' : 'FFmpeg not found: install it and restart the server') : 'Server offline';
+    const stats = st.stats ? `\n${st.stats.fps} fps · ${st.stats.bitrate} · speed ${st.stats.speed}x` : '';
+    $('#sStat', d).textContent = `${{ off: 'Not streaming', starting: 'Connecting…', live: 'LIVE', error: 'Error', stopped: 'Stopped' }[st.state] || st.state}${st.msg ? ': ' + st.msg : ''}${st.state === 'live' ? stats : ''}\n${ff}`;
+    const go = $('#sGo', d); go.textContent = out.streaming() ? 'Stop streaming' : 'Start streaming';
+  };
+  openRefresh();
+  d.showModal();
+}
+
+/* ---------- automation: scripts and shortcuts ---------- */
+function automationDialog() {
+  const d = dlg('autoDlg', 'wide');
+  let tab = d._tab || 'scripts';
+  const draw = () => {
+    d._tab = tab;
+    const scripts = S.scripts.map((s, k) => `<div class="arow" data-k="${k}">
+      <div class="arow-h"><input type="text" data-f="name" value="${esc(s.name)}" maxlength="40" aria-label="Script name">
+      <button class="lbtn${auto.isRunning(s.name) ? ' on' : ''}" data-run>${auto.isRunning(s.name) ? 'Stop' : 'Run'}</button><button class="lbtn danger" data-del aria-label="Delete script">✕</button></div>
+      <textarea data-f="text" rows="5" spellcheck="false" aria-label="Script">${esc(s.text)}</textarea></div>`).join('') || '<p class="hint">No scripts yet.</p>';
+    const keys = S.shortcuts.map((s, k) => `<div class="arow" data-k="${k}">
+      <div class="arow-h"><input type="text" data-f="label" value="${esc(s.label || '')}" placeholder="Button label" maxlength="24" aria-label="Label">
+      <button class="lbtn" data-learn="key" title="Press, then press a key">${esc(s.key ? s.key.replace(/Key|Digit/g, '') : 'Key…')}</button>
+      <button class="lbtn" data-learn="midi" title="Press, then move a MIDI control">${esc(s.midi || 'MIDI…')}</button>
+      <label class="lchk" title="Show on the phone controller"><input type="checkbox" data-f="remote" ${s.remote ? 'checked' : ''}> Remote</label>
+      <button class="lbtn" data-run>Run</button><button class="lbtn danger" data-del aria-label="Delete shortcut">✕</button></div>
+      <textarea data-f="action" rows="2" spellcheck="false" placeholder="Cut" aria-label="Actions">${esc(s.action || '')}</textarea></div>`).join('') || '<p class="hint">No shortcuts yet.</p>';
+    d.innerHTML = `<h2>Automation</h2><div class="lcd">
+      <div class="lbtns"><button class="lbtn${tab === 'scripts' ? ' on' : ''}" data-tab="scripts">Scripts</button><button class="lbtn${tab === 'keys' ? ' on' : ''}" data-tab="keys">Shortcuts and MIDI</button></div>
+      ${tab === 'scripts' ? `<p class="hint">A script runs functions in order, one per line, the same names as the HTTP API. <code>Wait 1000</code> pauses for a second, <code>Loop</code> starts again from the top. Start one with ScriptStart Value=name from a trigger, a shortcut, the remote or the API.</p>
+        <div class="alist">${scripts}</div><div class="lbtns"><button class="lbtn" id="aAdd">New script</button><button class="lbtn" id="aStopAll">Stop all</button></div>`
+      : `<p class="hint">Give any key, key combination or MIDI note, fader or knob its own actions. With MIDI, {value} is 0–127, {value01} is 0–1 and {db} maps a fader to −60…+12 dB, for example <code>SetVolume Input=1 Value={db}</code>. Shortcuts marked Remote show up as buttons on the phone controller.</p>
+        <div class="alist">${keys}</div><div class="lbtns"><button class="lbtn" id="aAdd">New shortcut</button><button class="lbtn${S.midiOn ? ' on' : ''}" id="aMidi">${S.midiOn ? auto.midiState() : 'Turn on MIDI'}</button><span class="hint" id="aLearn"></span></div>`}
+    </div><div class="row-end"><button class="k" id="aClose">Close</button></div>`;
+    d.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; draw(); }));
+    $('#aClose', d).addEventListener('click', () => d.close());
+    const list = tab === 'scripts' ? S.scripts : S.shortcuts;
+    $('#aAdd', d).addEventListener('click', () => {
+      if (tab === 'scripts') { let n = S.scripts.length + 1; while (S.scripts.some(s => s.name === 'Script ' + n)) n++; S.scripts.push({ name: 'Script ' + n, text: 'Cut\nWait 2000\nCut' }); }
+      else S.shortcuts.push({ id: Date.now().toString(36), label: '', key: '', midi: '', action: '', remote: false });
+      changed(); draw();
+    });
+    if ($('#aStopAll', d)) $('#aStopAll', d).addEventListener('click', () => { auto.stopAll(); draw(); });
+    if ($('#aMidi', d)) $('#aMidi', d).addEventListener('click', async () => { if (await auto.enableMidi()) { changed(); draw(); } });
+    d.querySelectorAll('.arow').forEach(row => {
+      const it = list[+row.dataset.k];
+      row.querySelectorAll('[data-f]').forEach(el => el.addEventListener(el.type === 'checkbox' ? 'change' : 'input', () => {
+        if (el.dataset.f === 'name') { const old = it.name; auto.stopScript(old); }
+        it[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value; changed();
+      }));
+      row.querySelector('[data-del]').addEventListener('click', () => { if (tab === 'scripts') auto.stopScript(it.name); list.splice(+row.dataset.k, 1); changed(); draw(); });
+      row.querySelector('[data-run]').addEventListener('click', () => {
+        if (tab === 'scripts') { auto.isRunning(it.name) ? auto.stopScript(it.name) : auto.runScript(it.name); setTimeout(draw, 50); }
+        else auto.runShortcut(it);
+      });
+      row.querySelectorAll('[data-learn]').forEach(b => b.addEventListener('click', async () => {
+        const kind = b.dataset.learn;
+        if (kind === 'midi' && !(await auto.enableMidi())) return;
+        b.textContent = kind === 'key' ? 'Press a key…' : 'Move a control…';
+        $('#aLearn', d).textContent = 'Esc clears it.';
+        auto.learnNext(r => {
+          if (r.key === 'Escape') { it.key = ''; } else if (r.key) it.key = r.key;
+          if (r.midi) it.midi = r.midi;
+          if (kind === 'midi' && r.key === 'Escape') it.midi = '';
+          changed(); draw();
+        });
+      }));
+    });
+  };
+  draw();
+  if (!d.open) d.showModal();
+}
+
+/* ---------- output windows ---------- */
+function outputsDialog() {
+  const d = dlg('outDlg');
+  d.innerHTML = `<h2>Output windows</h2><div class="lcd">
+    <p class="hint">Open a window, drag it to a projector, TV or second monitor, then double-click it for full screen. To use one as a webcam in Zoom or Teams, capture the window with OBS and its virtual camera.</p>
+    <div class="lbtns"><button class="lbtn" data-v="pgm">Program</button><button class="lbtn" data-v="multi">Multiview</button><button class="lbtn" data-v="vertical">Vertical 9:16</button></div>
+    <div class="sec"><p class="sectitle">Vertical 9:16</p>
+    <label class="lf">Crop position <input type="range" id="vOff" min="-1" max="1" step="0.01" value="${vertical.offset}"></label>
+    <p class="hint">A portrait crop of program for Reels, Shorts and TikTok. You can also record or stream it: pick Vertical under Picture in the Record or Stream settings.</p></div>
+  </div><div class="row-end"><button class="k" id="vClose">Close</button></div>`;
+  d.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => out.openExternal(b.dataset.v)));
+  $('#vOff', d).addEventListener('input', e => { vertical.offset = +e.target.value; vertical.on = true; });
+  $('#vOff', d).addEventListener('dblclick', e => { vertical.offset = 0; e.target.value = 0; });
+  $('#vClose', d).addEventListener('click', () => d.close());
+  openRefresh = () => d.querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', out.externalOpen(b.dataset.v)));
+  openRefresh();
+  d.showModal();
+}
+
+/* ---------- recording ---------- */
+async function recDialog() {
+  const d = dlg('recDlg');
+  d.innerHTML = `<h2>Record</h2><div class="lcd">
+    <label class="lchk"><input type="radio" name="rmode" value="server" ${S.rec.mode === 'server' ? 'checked' : ''}> Save to the TallyStudio/recordings folder (MP4 with FFmpeg)</label>
+    <label class="lchk"><input type="radio" name="rmode" value="browser" ${S.rec.mode === 'browser' ? 'checked' : ''}> Download from the browser when recording stops</label>
+    <div class="cols2"><label class="lf">Picture <select id="rV">${opt('pgm', 'Program (16:9)', S.rec.video !== 'vertical')}${opt('vertical', 'Vertical 9:16', S.rec.video === 'vertical')}</select></label>
+    <label class="lf">Sound <select id="rAu">${busOpts(S.rec.audio)}</select></label></div>
+    <div class="sec"><p class="sectitle">Status</p><div class="sstat" id="rStat"></div></div>
+    <div class="sec"><p class="sectitle">MultiCorder</p>
+      <p class="hint">Records each chosen input to its own file at the same time (cameras record their own feed, other inputs as drawn), for editing later. Files go to the recordings folder.</p>
+      <div class="libsel" id="mcList">${S.inputs.filter(i => i.type !== 'replay').map(i => `<label><input type="checkbox" value="${esc(i.id)}" ${S.mc.inputs.includes(i.id) ? 'checked' : ''}> ${inputNum(i.id)}: ${esc(i.name)}</label>`).join('') || '<span class="hint">No inputs yet.</span>'}</div>
+      <label class="lchk"><input type="checkbox" id="mcWith" ${S.mc.withRecord ? 'checked' : ''}> Start and stop together with Record</label>
+      <div class="lbtns"><button class="lbtn" id="mcGo">Start MultiCorder</button><span class="hint" id="mcStat"></span></div></div>
+    <div class="sec"><p class="sectitle">Recent recordings</p><div class="plist" id="rList"><span class="hint">Loading…</span></div></div>
+  </div><div class="row-end"><button class="k" id="rClose">Close</button><button class="k red" id="rGo">Start recording</button></div>`;
+  d.querySelectorAll('[name=rmode]').forEach(r => r.addEventListener('change', () => { if (!out.recording()) { S.rec.mode = r.value; changed(); } else toast('Stop recording before changing where it saves.'); }));
+  $('#rClose', d).addEventListener('click', () => d.close());
+  $('#rGo', d).addEventListener('click', () => out.toggleRecord());
+  $('#rV', d).addEventListener('change', e => { S.rec.video = e.target.value; changed(); });
+  $('#rAu', d).addEventListener('change', e => { S.rec.audio = e.target.value; changed(); });
+  d.querySelectorAll('#mcList input').forEach(c => c.addEventListener('change', () => { S.mc.inputs = [...d.querySelectorAll('#mcList input:checked')].map(x => x.value); changed(); }));
+  $('#mcWith', d).addEventListener('change', e => { S.mc.withRecord = e.target.checked; changed(); });
+  $('#mcGo', d).addEventListener('click', () => out.toggleMulti());
+  openRefresh = () => {
+    $('#rStat', d).textContent = (out.recording() ? 'Recording ' + fmtTime((Date.now() - S.rec.t0) / 1000, true) : 'Not recording') + (S.rec.msg ? '\n' + S.rec.msg : '');
+    $('#rGo', d).textContent = out.recording() ? 'Stop recording' : 'Start recording';
+    $('#mcGo', d).textContent = out.multiOn() ? 'Stop MultiCorder' : 'Start MultiCorder';
+    $('#mcGo', d).className = 'lbtn' + (out.multiOn() ? ' danger' : '');
+    $('#mcStat', d).textContent = out.multiOn() ? 'Recording ' + fmtTime((Date.now() - S.mc.t0) / 1000, true) : (S.mc.msg || '');
+  };
+  openRefresh();
+  d.showModal();
+  try {
+    const list = await (await fetch('/api/recordings')).json();
+    $('#rList', d).innerHTML = list.sort((a, b) => b.mtime - a.mtime).slice(0, 12).map(f => `<div><span>${esc(f.name)}</span><a class="lbtn" href="${esc(f.url)}" target="_blank" rel="noopener">Open</a></div>`).join('') || '<span class="hint">Nothing recorded yet.</span>';
+  } catch (e) { $('#rList', d).innerHTML = '<span class="hint">The server is offline.</span>'; }
+}
+
+/* ---------- settings ---------- */
+function settingsDialog() {
+  const d = dlg('settingsDlg');
+  const res = [[960, 540], [1280, 720], [1920, 1080]];
+  d.innerHTML = `<h2>Settings</h2><div class="lcd">
+    <label class="lf">Output size <select id="xRes">${res.map(([w, h]) => opt(w + 'x' + h, `${w} x ${h}${h === 1080 ? ' (needs a fast computer)' : ''}`, w === S.W)).join('')}</select></label>
+    <label class="lf">Frame rate <select id="xFps">${[25, 30, 50, 60].map(f => opt(f, f + ' fps', f === S.fps)).join('')}</select></label>
+    <p class="hint">Stop streaming and recording before changing the output size or frame rate.</p>
+    <div class="sec"><p class="sectitle">Server</p><div class="sstat">${NET.info ? `FFmpeg: ${NET.info.ffmpeg ? 'found' : 'not found'}\nHTTPS for guests: ${NET.info.httpsPort ? 'port ' + NET.info.httpsPort : 'off'}\nRemote PIN: ${NET.info.pin ? 'on' : 'off (set "pin" in config.json)'}` : 'Offline. Start the server with start.bat.'}</div></div>
+  </div><div class="row-end"><button class="k" id="xClose">Close</button><button class="k green" id="xApply">Apply</button></div>`;
+  $('#xClose', d).addEventListener('click', () => d.close());
+  $('#xApply', d).addEventListener('click', () => {
+    const [w, h] = $('#xRes', d).value.split('x').map(Number), f = +$('#xFps', d).value;
+    if ((w !== S.W || h !== S.H || f !== S.fps) && (out.recording() || out.streaming())) { toast('Stop streaming and recording first.'); return; }
+    H.setResolution(w, h, f); d.close();
+  });
+  d.showModal();
+}
+
+/* ---------- projects ---------- */
+async function projectDialog() {
+  const d = dlg('projDlg', 'wide');
+  d.innerHTML = `<h2>Project</h2><div class="lcd">
+    <p class="hint">Your work is saved automatically. Save a named copy to keep a setup for a show.</p>
+    <div class="urlrow"><input type="text" id="pName" maxlength="60" value="${esc(S.project === 'autosave' ? '' : S.project)}" placeholder="Show name" style="flex:1;background:#111820;border:1px solid var(--lcd-line);border-radius:3px;min-height:34px;padding:0 8px;color:var(--lcd-ink)"><button class="lbtn on" id="pSave">Save</button></div>
+    <div class="sec"><p class="sectitle">Saved projects</p><div class="plist" id="pList"><span class="hint">Loading…</span></div></div>
+    <div class="sec lbtns"><button class="lbtn" id="pDemo">New demo project</button><button class="lbtn" id="pEmpty">New empty project</button><button class="lbtn" id="pExport">Export file</button><label class="lbtn" style="display:inline-flex;align-items:center">Import file<input type="file" id="pImport" accept=".json,application/json" hidden></label></div>
+  </div><div class="row-end"><button class="k" id="pClose">Close</button></div>`;
+  const busy = async (fn) => { try { await fn(); } catch (e) { toast(e.message || String(e)); } };
+  const fill = async () => {
+    const list = (await listProjects()).filter(n => n !== 'autosave');
+    $('#pList', d).innerHTML = list.map(n => `<div><span>${esc(n)}</span><button class="lbtn" data-load="${esc(n)}">Load</button><button class="lbtn danger" data-del="${esc(n)}">Delete</button></div>`).join('') || '<span class="hint">No saved projects yet.</span>';
+    d.querySelectorAll('[data-load]').forEach(b => b.addEventListener('click', () => busy(async () => {
+      if (!confirm(`Load "${b.dataset.load}"? The current setup is replaced (it stays in autosave until something changes).`)) return;
+      const data = await fetchProject(b.dataset.load); if (!data) throw new Error('Could not read that project.');
+      d.close(); await load(data); S.project = b.dataset.load; toast('Loaded ' + b.dataset.load);
+    })));
+    d.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => busy(async () => {
+      if (!confirm(`Delete the saved project "${b.dataset.del}"? This can't be undone.`)) return;
+      await deleteProject(b.dataset.del); fill();
+    })));
+  };
+  $('#pSave', d).addEventListener('click', () => busy(async () => {
+    const n = $('#pName', d).value.trim(); if (!n) { toast('Type a name first.'); return; }
+    await saveProject(n); toast('Saved ' + n); fill();
+  }));
+  $('#pDemo', d).addEventListener('click', () => busy(async () => { if (!confirm('Start a new demo project? The current setup is replaced.')) return; d.close(); await load(demoProject()); S.project = 'autosave'; }));
+  $('#pEmpty', d).addEventListener('click', () => busy(async () => { if (!confirm('Start an empty project? The current setup is replaced.')) return; d.close(); await load({ inputs: [], settings: { W: S.W, H: S.H, fps: S.fps } }); S.project = 'autosave'; }));
+  $('#pExport', d).addEventListener('click', () => download(new Blob([JSON.stringify(serialize(), null, 1)], { type: 'application/json' }), `tally-project-${stamp()}.json`));
+  $('#pImport', d).addEventListener('change', e => busy(async () => {
+    const f = e.target.files[0]; if (!f) return;
+    const data = JSON.parse(await f.text());
+    d.close(); await load(data); toast('Imported ' + f.name);
+  }));
+  $('#pClose', d).addEventListener('click', () => d.close());
+  d.showModal();
+  fill();
+}
+
+/* ---------- connect ---------- */
+function copy(text) {
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast(text));
+  else toast(text);
+}
+function connectDialog() {
+  const d = dlg('connectDlg', 'wide');
+  const inf = NET.info;
+  const ips = inf && inf.ips.length ? inf.ips : ['localhost'];
+  const port = (inf && inf.port) || location.port;
+  const row = (label, url) => `<div class="lf">${label}<div class="urlrow"><code>${esc(url)}</code><button class="lbtn" data-copy="${esc(url)}">Copy</button><a class="lbtn" href="${esc(url)}" target="_blank" rel="noopener">Open</a></div></div>`;
+  d.innerHTML = `<h2>Connect devices</h2><div class="lcd">
+    <p class="hint">Phones, tablets and other computers on the same Wi-Fi or network can use these links.</p>
+    <p class="hint"><b>Tally Switcher:</b> start the Tally Switcher app on any computer on this Wi-Fi. It finds this studio by itself, or type <code>${esc(ips[0])}:${esc(port)}</code> into it.${S.clients.switcher ? ` ${S.clients.switcher} switcher${S.clients.switcher > 1 ? 's' : ''} connected now.` : ''}</p>
+    ${ips.map(ip => row('Remote controller', `http://${ip}:${port}/remote/`)).join('')}
+    ${ips.map(ip => row('Tally light', `http://${ip}:${port}/remote/#tally`)).join('')}
+    ${inf && inf.httpsPort ? ips.map(ip => row('Remote guest', `https://${ip}:${inf.httpsPort}/guest/`)).join('') : '<p class="hint">Remote guests need HTTPS. The server makes a certificate automatically when OpenSSL is available.</p>'}
+    ${row('HTTP API', `http://${ips[0]}:${port}/api/?Function=Cut`)}
+    <p class="hint">Guests see a certificate warning the first time because the certificate is made on this computer. They can continue past it. ${inf && inf.pin ? 'A PIN is required for remotes.' : 'Anyone on your network can open the controller. Set "pin" in config.json to require a PIN.'}</p>
+    <p class="hint">Bitfocus Companion, Stream Deck and other tools can send HTTP GET requests to the API, for example <code>/api/?Function=OverlayIn&amp;Channel=1&amp;Input=4</code>. Every function is listed under Help.</p>
+  </div><div class="row-end"><button class="k" id="cClose">Close</button></div>`;
+  d.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => copy(b.dataset.copy)));
+  $('#cClose', d).addEventListener('click', () => d.close());
+  d.showModal();
+}
+
+/* ---------- help ---------- */
+function helpDialog() {
+  const d = dlg('helpDlg', 'wide');
+  const fns = Object.keys(FUNCTIONS).sort();
+  d.innerHTML = `<h2>Shortcuts</h2>
+  <table class="kb">
+    <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Preview input 1–9</td></tr>
+    <tr><td><kbd>Shift</kbd> + <kbd>1</kbd>–<kbd>9</kbd></td><td>Cut an input straight to program</td></tr>
+    <tr><td><kbd>Space</kbd> / <kbd>Enter</kbd></td><td>Cut / Auto transition</td></tr>
+    <tr><td><kbd>F1</kbd>–<kbd>F4</kbd></td><td>Quick play transitions T1–T4</td></tr>
+    <tr><td><kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>Y</kbd></td><td>Toggle overlays 1–4 (with Shift: cut)</td></tr>
+    <tr><td><kbd>T</kbd></td><td>Include overlay 1 in the next transition</td></tr>
+    <tr><td><kbd>B</kbd></td><td>Fade to black</td></tr>
+    <tr><td><kbd>R</kbd></td><td>Start or stop recording</td></tr>
+    <tr><td><kbd>M</kbd> / <kbd>P</kbd> / <kbd>L</kbd></td><td>Replay: mark last clip / play 100% / back to live</td></tr>
+    <tr><td><kbd>F</kbd> / <kbd>X</kbd></td><td>Full-screen program / external output window</td></tr>
+    <tr><td><kbd>A</kbd></td><td>Add input</td></tr>
+  </table>
+  <p>Drag the T-bar and faders, or focus them and use the arrow keys. Double-click a fader to reset it to 0 dB. Right-click an input to edit it. Shift-click an overlay number on an input to cut it on without a fade.</p>
+  <h2>HTTP function API</h2>
+  <p>Call <code>http://this-computer:${location.port}/api/?Function=Name&amp;Input=3&amp;Value=…</code>. Inputs can be a number, a name or an id. <code>/api/state</code> returns the full state as JSON and <code>/api/tally</code> returns which inputs are on program and preview, which suits DIY tally lights.</p>
+  <ul class="fnlist">${fns.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
+  <p>Parameters: <code>Input</code>, <code>Value</code>, <code>Channel</code> (overlay 1–4), <code>Field</code> (title field: name, title, text, label, headline, sub, teamA, teamB, period), <code>Team</code> (A or B), <code>Style</code>, <code>Duration</code> (ms).</p>
+  <h2>Going live</h2>
+  <p>Stream sends program through FFmpeg to RTMP or SRT servers such as YouTube, Facebook and Twitch. Record saves MP4 files in the recordings folder. External opens a clean program window for a projector or a second monitor; for a virtual webcam, capture that window in OBS and use its virtual camera.</p>
+  <div class="row-end"><button class="k" id="hClose">Close</button></div>`;
+  $('#hClose', d).addEventListener('click', () => d.close());
+  d.showModal();
+}

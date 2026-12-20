@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#191B1E">
+<title>Join the show · Tally Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shared/tally.css">
+<style>
+main{max-width:900px;margin:0 auto;padding:14px;display:grid;gap:12px}
+.head{display:flex;align-items:baseline;gap:10px;padding:12px 14px}
+.head b{font:700 22px/1 var(--cond);letter-spacing:.28em;color:#E3E7EA}
+.head span{font:600 12px/1 var(--cond);letter-spacing:.2em;text-transform:uppercase;color:var(--silk)}
+.head .chip{margin-left:auto;font:600 12px/1 var(--cond);letter-spacing:.08em;text-transform:uppercase;color:var(--lcd-dim);background:var(--lcd);border:1px solid var(--lcd-line);border-radius:3px;padding:6px 8px}
+.chip.ok{color:#A6F0C0!important;border-color:#1d4a2c!important}
+.stage{position:relative;background:#000;border-radius:8px;overflow:hidden;border:3px solid #2a2e33;transition:border-color .15s}
+.stage.pgm{border-color:var(--red)} .stage.pvw{border-color:var(--green)}
+.stage video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#000}
+.self{position:absolute;right:10px;bottom:10px;width:28%;max-width:220px;border:2px solid #fff;border-radius:4px;background:#000;transform:scaleX(-1)}
+.onair{position:absolute;left:10px;top:10px;font:700 14px/1 var(--cond);letter-spacing:.2em;text-transform:uppercase;color:#fff;padding:6px 9px;border-radius:3px;background:rgba(0,0,0,.6)}
+.stage.pgm .onair{background:var(--red)} .stage.pvw .onair{background:var(--green)}
+.ctl{display:flex;gap:8px;flex-wrap:wrap}
+.ctl .k{flex:1 1 120px;min-height:52px}
+.lcd{display:grid;gap:9px}
+.warn{background:#2a1512;border:1px solid #5a2420;color:#FFB3AB;border-radius:6px;padding:10px 12px;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+  <header class="head chassis"><b>TALLY</b><span>Guest</span><span class="chip" id="conn">Connecting</span></header>
+
+  <div class="warn hidden" id="insecure">Your camera can only be used over a secure link. Ask the producer for the <b>https://</b> guest link, then open it and continue past the certificate warning.</div>
+
+  <section id="setup" class="zone">
+    <div class="legend">Join the show</div>
+    <div class="lcd">
+      <label class="lf">Your name <input type="text" id="name" maxlength="24" autocomplete="name"></label>
+      <label class="lf">Camera <select id="cam"><option value="">Default camera</option></select></label>
+      <label class="lf">Microphone <select id="mic"><option value="">Default microphone</option></select></label>
+      <video id="pre" autoplay playsinline muted style="width:100%;max-width:360px;border-radius:4px;background:#000;transform:scaleX(-1)"></video>
+      <p class="err" id="err" role="alert"></p>
+      <div class="ctl"><button class="k" id="test">Test camera</button><button class="k green" id="join">Join</button></div>
+      <p class="hint">Use headphones so the show's sound doesn't feed back into your microphone.</p>
+    </div>
+  </section>
+
+  <section id="live" class="hidden">
+    <div class="stage" id="stage">
+      <video id="ret" autoplay playsinline></video>
+      <video id="selfv" class="self" autoplay playsinline muted></video>
+      <span class="onair" id="onair">Waiting</span>
+    </div>
+    <div class="ctl" style="margin-top:10px">
+      <button class="k" id="muteMic">Mute mic</button>
+      <button class="k" id="muteCam">Camera off</button>
+      <button class="k" id="hearBtn">Sound on</button>
+      <button class="k red" id="leave">Leave</button>
+    </div>
+    <p class="hint" style="margin-top:8px" id="liveHint">You see the show's program output. Your tile goes red when you're on air.</p>
+  </section>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="guest.js"></script>
+</body>
+</html>

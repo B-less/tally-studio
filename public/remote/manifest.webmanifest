@@ -1,0 +1,15 @@
+{
+  "name": "Tally Remote",
+  "short_name": "Tally Remote",
+  "description": "Controller for Tally Studio over Wi-Fi.",
+  "start_url": "/remote/",
+  "scope": "/remote/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#111214",
+  "theme_color": "#191B1E",
+  "icons": [
+    { "src": "/shared/icons/remote-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/shared/icons/remote-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

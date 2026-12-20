@@ -1,0 +1,125 @@
+// Save, load and autosave projects (inputs, overlays, transitions, settings).
+import { S, newInput } from './state.js';
+import { activate, teardown } from './media.js';
+import { ensureBusValid } from './switcher.js';
+import { bus, changed, toast } from './util.js';
+import { cdLeft } from './render.js';
+
+const KEEP = ['id', 'name', 'type', 'color', 'src', 'srcName', 'url', 'ptz', 'go', 'triggers', 'loop', 'autoplay', 'restart', 'device', 'micDevice', 'withMic',
+  'layout', 'layers', 'bg', 'list', 'zoom', 'panX', 'panY', 'rot', 'flipH', 'flipV', 'cc', 'crop', 'chroma', 'audio', 'title'];
+let resolutionHook = () => { };
+export function onResolution(f) { resolutionHook = f; }
+
+export function serialize() {
+  return {
+    app: 'tally-studio', version: 1, saved: new Date().toISOString(),
+    settings: {
+      W: S.W, H: S.H, fps: S.fps, style: S.style, wipe: S.wipe, dip: S.dip, rate: S.rate,
+      stinger: S.stinger, stingerCut: S.stingerCut, quick: S.quick, ftbAudio: S.ftbAudio, masterDb: S.masterDb,
+      ovl: S.ovl.map(o => ({ input: o.input, layout: o.layout, pos: o.pos, size: o.size, dur: o.dur, border: o.border, trans: o.trans, stinger: o.stinger, stCut: o.stCut })),
+      replay: { sec: S.replay.sec, source: S.replay.source, sources: S.replay.sources, quad: S.replay.quad, autoTake: S.replay.autoTake, autoReturn: S.replay.autoReturn, speed: S.replay.speed },
+      scripts: S.scripts, shortcuts: S.shortcuts, midiOn: S.midiOn,
+      recMode: S.rec.mode, recVideo: S.rec.video, recAudio: S.rec.audio, mc: { inputs: S.mc.inputs, withRecord: S.mc.withRecord }, bank: S.bank, buses: S.buses, listen: S.listen
+    },
+    pgm: S.pgm, pvw: S.pvw,
+    inputs: S.inputs.map(i => {
+      const o = {};
+      for (const k of KEEP) o[k] = i[k] === undefined ? null : JSON.parse(JSON.stringify(i[k]));
+      if (o.src && String(o.src).startsWith('blob:')) { o.src = null; }
+      if (o.list) o.list.items = (o.list.items || []).filter(it => !String(it.url).startsWith('blob:'));
+      if (o.title && o.title.cd) { o.title.cd.left = Math.ceil(cdLeft(i.title)); o.title.cd.run = false; }
+      return o;
+    })
+  };
+}
+
+export async function load(data, { quiet = false } = {}) {
+  if (!data || !Array.isArray(data.inputs)) throw new Error('That is not a Tally Studio project file.');
+  for (const i of S.inputs) teardown(i);
+  const st = data.settings || {};
+  if (st.W && st.H && (st.W !== S.W || st.H !== S.H || (st.fps && st.fps !== S.fps))) resolutionHook(st.W, st.H, st.fps || S.fps);
+  Object.assign(S, {
+    style: st.style || 'mix', wipe: st.wipe || 'lr', dip: st.dip || '#ffffff', rate: st.rate || 1,
+    stinger: st.stinger || null, stingerCut: st.stingerCut || 0.5,
+    quick: Array.isArray(st.quick) && st.quick.length === 4 ? st.quick : S.quick,
+    ftbAudio: st.ftbAudio !== false, masterDb: st.masterDb || 0, bank: st.bank || 0
+  });
+  if (Array.isArray(st.ovl)) st.ovl.forEach((o, k) => { if (S.ovl[k]) Object.assign(S.ovl[k], o, { onAir: false, alpha: 0, moving: false, sting: null }); });
+  if (st.replay) Object.assign(S.replay, st.replay, { state: 'rec', clip: null, pos: 0, events: [], queue: [], playing: null, markIn: null, angle: 0 });
+  if (!Array.isArray(S.replay.sources) || !S.replay.sources.length) S.replay.sources = [S.replay.source || 'pgm'];
+  if (st.recMode) S.rec.mode = st.recMode;
+  S.scripts = Array.isArray(st.scripts) ? st.scripts : []; S.shortcuts = Array.isArray(st.shortcuts) ? st.shortcuts : []; S.midiOn = !!st.midiOn;
+  S.rec.video = st.recVideo || 'pgm'; S.rec.audio = st.recAudio || 'M';
+  if (st.mc) Object.assign(S.mc, { inputs: st.mc.inputs || [], withRecord: !!st.mc.withRecord });
+  if (st.buses) for (const b of Object.keys(S.buses)) if (st.buses[b]) Object.assign(S.buses[b], st.buses[b]);
+  S.listen = st.listen || 'M';
+  S.ftb = { on: false, alpha: 0, moving: false };
+  S.trans = null; S.p = 0;
+  S.inputs = data.inputs.map(o => newInput(o.type, o));
+  S.pgm = data.pgm; S.pvw = data.pvw;
+  ensureBusValid();
+  changed();
+  const fails = [];
+  await Promise.all(S.inputs.map(i => activate(i).catch(() => fails.push(i.name))));
+  if (fails.length && !quiet) toast('Some inputs need attention: ' + fails.join(', '), 7000);
+  lastSaved = JSON.stringify(serialize().inputs) + JSON.stringify(serialize().settings);
+  changed();
+}
+
+export function demoProject() {
+  const mkIn = (t, p) => newInput(t, p);
+  const inputs = [
+    mkIn('bars', { name: 'Bars' }),
+    mkIn('clock', { name: 'Clock', color: '#0f5c6e' }),
+    mkIn('color', { name: 'Colour', color: '#6b2d5c' }),
+    mkIn('title', { name: 'Lower third', title: { template: 'lower' } }),
+    mkIn('title', { name: 'Ticker', title: { template: 'ticker' } }),
+    mkIn('title', { name: 'Scoreboard', title: { template: 'score' } }),
+    mkIn('title', { name: 'Countdown', title: { template: 'countdown', bg: '#0c1216' } }),
+    mkIn('replay', { name: 'Replay' })
+  ];
+  return {
+    settings: { W: S.W, H: S.H, fps: S.fps },
+    pgm: inputs[0].id, pvw: inputs[1].id,
+    inputs: inputs.map(i => { const o = {}; for (const k of KEEP) o[k] = JSON.parse(JSON.stringify(i[k])); return o; })
+  };
+}
+
+/* ---------- server storage ---------- */
+export async function listProjects() {
+  try { const r = await fetch('/api/projects'); return r.ok ? r.json() : []; } catch (e) { return []; }
+}
+export async function saveProject(name) {
+  const body = JSON.stringify(serialize(), null, 1);
+  localStorage.setItem('tally-project-' + name, body);
+  const r = await fetch('/api/project?name=' + encodeURIComponent(name), { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
+  if (!r.ok) throw new Error(await r.text());
+  S.project = name;
+  return true;
+}
+export async function fetchProject(name) {
+  try {
+    const r = await fetch('/api/project?name=' + encodeURIComponent(name));
+    if (r.ok) return r.json();
+  } catch (e) { }
+  const local = localStorage.getItem('tally-project-' + name);
+  return local ? JSON.parse(local) : null;
+}
+export async function deleteProject(name) { await fetch('/api/project?name=' + encodeURIComponent(name), { method: 'DELETE' }); localStorage.removeItem('tally-project-' + name); }
+
+/* ---------- autosave ---------- */
+let lastSaved = '', saveTimer = 0;
+export function startAutosave() {
+  bus.on('change', () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      const ser = serialize();
+      const sig = JSON.stringify(ser.inputs) + JSON.stringify(ser.settings);
+      if (sig === lastSaved) return;
+      lastSaved = sig;
+      const body = JSON.stringify(ser);
+      localStorage.setItem('tally-project-autosave', body);
+      try { await fetch('/api/project?name=autosave', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } }); } catch (e) { }
+    }, 1500);
+  });
+}

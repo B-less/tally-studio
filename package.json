@@ -1,0 +1,9 @@
+{
+  "name": "tally-studio",
+  "version": "1.0.0",
+  "description": "Live production studio with switcher, overlays, titles, audio mixer, replay, streaming, recording, remote guests and a remote controller.",
+  "main": "server.js",
+  "private": true,
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Tally" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/chassis</item>
+        <item name="android:statusBarColor">@color/chassis</item>
+        <item name="android:navigationBarColor">@color/panel</item>
+    </style>
+    <color name="chassis">#191B1E</color>
+    <color name="panel">#111214</color>
+</resources>

@@ -1,0 +1,767 @@
+#!/usr/bin/env node
+/*
+  Tally Studio server: zero dependencies.
+  - serves the studio, remote controller, guest and output pages
+  - WebSocket hub that relays commands, state, tally and WebRTC signalling
+  - HTTP function API:  /api/?Function=Cut   /api/?Function=Preview&Input=2
+  - streams program to RTMP/SRT through FFmpeg, records program to disk
+*/
+'use strict';
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+const crypto = require('crypto');
+const os = require('os');
+const { spawn, spawnSync } = require('child_process');
+const dgram = require('dgram');
+const INSTANCE = crypto.randomBytes(5).toString('hex');
+
+// Built as a single .exe (Node single executable): the web pages are packed inside it,
+// and settings, recordings and projects live in the folder next to the .exe.
+let SEA = null;
+try { const s = require('node:sea'); if (s.isSea()) SEA = s; } catch { }
+const ASSETS = SEA ? new Set(SEA.getAssetKeys()) : null;
+const asset = key => (ASSETS && ASSETS.has(key) ? Buffer.from(SEA.getRawAsset(key)) : null);
+function openBrowser(url) {
+  try { spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch { }
+}
+function fatal(msg) {
+  console.log(msg);
+  if (SEA && process.stdin.isTTY) { console.log('  Press Enter to close this window.'); process.stdin.resume(); process.stdin.once('data', () => process.exit(1)); }
+  else process.exit(1);
+}
+const ROOT = SEA ? path.dirname(process.execPath) : __dirname;
+process.title = 'Tally Studio';
+const DIRS = {
+  pub: path.join(ROOT, 'public'),
+  media: path.join(ROOT, 'media'),
+  rec: path.join(ROOT, 'recordings'),
+  proj: path.join(ROOT, 'projects'),
+  certs: path.join(ROOT, 'certs')
+};
+for (const k of ['media', 'rec', 'proj', 'certs']) fs.mkdirSync(DIRS[k], { recursive: true });
+
+function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
+const CFG_DEFAULTS = {
+  name: '', port: 8088, httpsPort: 8443, host: '0.0.0.0', discoveryPort: 8089, pin: '',
+  ffmpeg: 'ffmpeg', openssl: '', remux: true, iceServers: [], openBrowser: true
+};
+const cfgFile = path.join(ROOT, 'config.json');
+if (SEA && !fs.existsSync(cfgFile)) { try { fs.writeFileSync(cfgFile, JSON.stringify(CFG_DEFAULTS, null, 2)); } catch { } }
+const cfg = Object.assign({}, CFG_DEFAULTS, readJson(cfgFile) || {});
+
+function lanIps() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) {
+    if (a.family === 'IPv4' && !a.internal) out.push(a.address);
+  }
+  return out;
+}
+const pad = n => String(n).padStart(2, '0');
+function stamp() { const d = new Date(); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; }
+const clampInt = (v, a, b, d) => { v = parseInt(v, 10); return Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d; };
+
+/* ---------------- FFmpeg ---------------- */
+const FF = (() => {
+  try {
+    const r = spawnSync(cfg.ffmpeg, ['-hide_banner', '-version'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+    if (r.status === 0) return { ok: true, version: (r.stdout.split('\n')[0] || '').trim() };
+  } catch { /* not installed */ }
+  return { ok: false, version: '' };
+})();
+
+/* ---------------- HTTPS certificate (needed for guest cameras on other devices) ---------------- */
+function ensureCert() {
+  const key = path.join(DIRS.certs, 'key.pem'), crt = path.join(DIRS.certs, 'cert.pem');
+  if (fs.existsSync(key) && fs.existsSync(crt)) return { key: fs.readFileSync(key), cert: fs.readFileSync(crt) };
+  const bins = [cfg.openssl, 'openssl', 'C:\\Program Files\\Git\\mingw64\\bin\\openssl.exe', 'C:\\Program Files\\Git\\usr\\bin\\openssl.exe'].filter(Boolean);
+  const san = ['DNS:localhost', 'IP:127.0.0.1', ...lanIps().map(ip => 'IP:' + ip)].join(',');
+  for (const bin of bins) {
+    try {
+      const r = spawnSync(bin, ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '825',
+        '-keyout', key, '-out', crt, '-subj', '/CN=Tally Studio', '-addext', 'subjectAltName=' + san],
+      { encoding: 'utf8', timeout: 60000, windowsHide: true });
+      if (r.status === 0 && fs.existsSync(crt)) return { key: fs.readFileSync(key), cert: fs.readFileSync(crt) };
+    } catch { /* try next */ }
+  }
+  return null;
+}
+
+/* ---------------- static files ---------------- */
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.bmp': 'image/bmp',
+  '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska',
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac'
+};
+function safeJoin(base, rel) {
+  const p = path.normalize(path.join(base, rel));
+  if (p !== base && !p.startsWith(base + path.sep)) return null;
+  return p;
+}
+function send(res, code, body, type = 'text/plain; charset=utf-8', extra = {}) {
+  res.writeHead(code, Object.assign({ 'Content-Type': type, 'Cache-Control': 'no-store' }, extra));
+  res.end(body);
+}
+const sendJson = (res, obj, code = 200) => send(res, code, JSON.stringify(obj), 'application/json; charset=utf-8', { 'Access-Control-Allow-Origin': '*' });
+async function sendFile(req, res, file) {
+  let st;
+  try { st = await fsp.stat(file); } catch { return send(res, 404, 'Not found'); }
+  if (st.isDirectory()) return sendFile(req, res, path.join(file, 'index.html'));
+  const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+  const size = st.size;
+  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
+  const range = req.headers.range;
+  if (range) {
+    const m = /bytes=(\d*)-(\d*)/.exec(range);
+    if (m) {
+      let s, e;
+      if (m[1] === '') { s = Math.max(0, size - Number(m[2])); e = size - 1; }
+      else { s = Number(m[1]); e = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1); }
+      if (!(s <= e) || s >= size) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+      res.writeHead(206, Object.assign(headers, { 'Content-Range': `bytes ${s}-${e}/${size}`, 'Content-Length': e - s + 1 }));
+      if (req.method === 'HEAD') return res.end();
+      return fs.createReadStream(file, { start: s, end: e }).pipe(res);
+    }
+  }
+  res.writeHead(200, Object.assign(headers, { 'Content-Length': size }));
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(file).pipe(res);
+}
+function readBody(req, limit = 5 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let n = 0;
+    req.on('data', c => { n += c.length; if (n > limit) { reject(new Error('Too large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+function cleanName(name, fallback = 'file') {
+  const base = path.basename(String(name || '')).replace(/[^\w.\- ()]/g, '_').replace(/^\.+/, '').slice(0, 120);
+  return base || fallback;
+}
+function uniqueFile(dir, name) {
+  const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
+  let f = name, k = 1;
+  while (fs.existsSync(path.join(dir, f))) f = `${stem}-${k++}${ext}`;
+  return f;
+}
+async function listDir(dir, urlBase) {
+  const out = [];
+  for (const name of await fsp.readdir(dir)) {
+    try {
+      const st = await fsp.stat(path.join(dir, name));
+      if (!st.isFile()) continue;
+      const ext = path.extname(name).toLowerCase();
+      const type = MIME[ext] || '';
+      out.push({ name, size: st.size, mtime: st.mtimeMs, url: urlBase + encodeURIComponent(name),
+        kind: type.startsWith('video') ? 'video' : type.startsWith('image') ? 'image' : type.startsWith('audio') ? 'audio' : 'other' });
+    } catch { /* skip */ }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/* ---------------- WebSocket (RFC 6455, minimal) ---------------- */
+const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+function wsAccept(req, socket, onClient) {
+  const key = req.headers['sec-websocket-key'];
+  if (!key) { socket.destroy(); return; }
+  const accept = crypto.createHash('sha1').update(key + GUID).digest('base64');
+  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+    `Sec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  socket.setNoDelay(true);
+  let buf = Buffer.alloc(0), frag = null, fragOp = 0, closed = false;
+  const c = {
+    socket, alive: true, role: null, onText: null, onBinary: null, onClose: null,
+    addr: req.socket.remoteAddress || '',
+    send(data) {
+      if (closed) return;
+      if (typeof data === 'string') frame(1, Buffer.from(data));
+      else if (Buffer.isBuffer(data)) frame(2, data);
+      else frame(1, Buffer.from(JSON.stringify(data)));
+    },
+    ping() { frame(9, Buffer.alloc(0)); },
+    close() { if (closed) return; try { frame(8, Buffer.alloc(0)); } catch { } closed = true; socket.end(); finish(); }
+  };
+  function frame(op, data) {
+    if (closed || socket.destroyed) return;
+    const len = data.length;
+    let hdr;
+    if (len < 126) { hdr = Buffer.from([0x80 | op, len]); }
+    else if (len < 65536) { hdr = Buffer.alloc(4); hdr[0] = 0x80 | op; hdr[1] = 126; hdr.writeUInt16BE(len, 2); }
+    else { hdr = Buffer.alloc(10); hdr[0] = 0x80 | op; hdr[1] = 127; hdr.writeBigUInt64BE(BigInt(len), 2); }
+    socket.write(Buffer.concat([hdr, data]));
+  }
+  let finished = false;
+  function finish() { if (finished) return; finished = true; c.onClose && c.onClose(); }
+  function deliver(op, payload) {
+    if (op === 1) c.onText && c.onText(payload.toString('utf8'));
+    else if (op === 2) c.onBinary && c.onBinary(payload);
+  }
+  function parse() {
+    while (buf.length >= 2) {
+      const b0 = buf[0], b1 = buf[1], fin = b0 & 0x80, op = b0 & 0x0f, masked = b1 & 0x80;
+      let len = b1 & 0x7f, off = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
+      else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+      if (len > 256 * 1024 * 1024) { socket.destroy(); return; }
+      const mOff = off; if (masked) off += 4;
+      if (buf.length < off + len) return;
+      let payload = Buffer.from(buf.subarray(off, off + len));
+      if (masked) { const m = buf.subarray(mOff, mOff + 4); for (let i = 0; i < payload.length; i++) payload[i] ^= m[i & 3]; }
+      buf = buf.subarray(off + len);
+      if (op === 8) { c.close(); return; }
+      if (op === 9) { frame(10, payload); continue; }
+      if (op === 10) { c.alive = true; continue; }
+      if (op === 0) { if (!frag) continue; frag.push(payload); if (fin) { const all = Buffer.concat(frag); frag = null; deliver(fragOp, all); } continue; }
+      if (!fin) { frag = [payload]; fragOp = op; continue; }
+      deliver(op, payload);
+    }
+  }
+  socket.on('data', d => { buf = buf.length ? Buffer.concat([buf, d]) : d; parse(); });
+  socket.on('close', () => { closed = true; finish(); });
+  socket.on('error', () => { closed = true; finish(); });
+  onClient(c);
+}
+
+/* ---------------- hub ---------------- */
+const hub = { clients: new Map(), nextId: 1, state: null, tally: null };
+const ROLES = ['studio', 'remote', 'switcher', 'guest', 'tally', 'output'];
+const isLocal = a => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+function each(filter, fn) { for (const c of hub.clients.values()) if (c.role && filter(c)) fn(c); }
+function toStudio(msg) { const s = JSON.stringify(msg); let n = 0; each(c => c.role === 'studio', c => { c.send(s); n++; }); return n; }
+function toRole(roles, msg) { const s = typeof msg === 'string' ? msg : JSON.stringify(msg); each(c => roles.includes(c.role), c => c.send(s)); }
+function counts() { const n = { studio: 0, remote: 0, switcher: 0, guest: 0, tally: 0, output: 0 }; each(() => true, c => n[c.role]++); return n; }
+function pushCounts() { toStudio({ t: 'clients', counts: counts() }); }
+function info() {
+  return {
+    name: cfg.name || os.hostname(), app: 'tally-studio', id: INSTANCE, ips: lanIps(), port: cfg.port, httpsPort: httpsUp ? cfg.httpsPort : null,
+    ffmpeg: FF.ok, ffmpegVersion: FF.version, pin: !!cfg.pin, studio: counts().studio > 0, iceServers: cfg.iceServers || []
+  };
+}
+
+function onClient(c) {
+  c.id = 'c' + (hub.nextId++);
+  hub.clients.set(c.id, c);
+  c.onText = text => {
+    let m; try { m = JSON.parse(text); } catch { return; }
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'hello') return hello(c, m);
+    if (!c.role) return;
+    if (c.role === 'studio') return studioMsg(c, m);
+    if ((c.role === 'remote' || c.role === 'switcher' || c.role === 'tally') && m.t === 'cmd') {
+      toStudio({ t: 'cmd', fn: String(m.fn || ''), args: m.args && typeof m.args === 'object' ? m.args : {}, from: c.id });
+      return;
+    }
+    if (c.role === 'guest') {
+      if (m.t === 'rtc') toStudio({ t: 'rtc', from: c.id, data: m.data });
+      else if (m.t === 'guest-name') { c.name = String(m.name || '').slice(0, 40); toStudio({ t: 'guest-name', id: c.id, name: c.name }); }
+    }
+  };
+  c.onBinary = buf => {
+    if (c.role !== 'studio' || !buf.length) return;
+    const ch = buf[0], data = buf.subarray(1);
+    if (ch === 1 && outs.stream) { try { outs.stream.proc.stdin.write(data); } catch { } }
+    else if (ch === 2 && outs.record) { outs.record.ws.write(data); outs.record.bytes += data.length; }
+    else if (ch >= 10 && outs.mc && outs.mc.has(ch)) { const r = outs.mc.get(ch); r.ws.write(data); r.bytes += data.length; }
+  };
+  c.onClose = () => {
+    hub.clients.delete(c.id);
+    if (c.role === 'guest') toStudio({ t: 'guest-leave', id: c.id });
+    if (c.role === 'studio' && counts().studio === 0) {
+      if (outs.stream) stopStream('Studio closed');
+      if (outs.record) stopRecord();
+      if (outs.mc) stopMulti();
+      toRole(['remote', 'switcher', 'tally', 'guest'], { t: 'studio-offline' });
+    }
+    pushCounts();
+  };
+}
+function hello(c, m) {
+  if (!ROLES.includes(m.role)) return c.close();
+  if (m.role === 'studio' && !isLocal(c.addr)) {
+    c.send({ t: 'denied', reason: 'The studio page must be opened on this computer (localhost).' });
+    return c.close();
+  }
+  if (cfg.pin && m.role !== 'studio' && m.role !== 'output' && String(m.pin || '') !== String(cfg.pin)) {
+    c.send({ t: 'denied', reason: 'pin' });
+    return c.close();
+  }
+  c.role = m.role;
+  c.name = String(m.name || '').slice(0, 40);
+  c.send({ t: 'welcome', id: c.id, info: info() });
+  if (c.role !== 'studio' && hub.state) c.send({ t: 'state', state: hub.state });
+  if (c.role === 'guest') toStudio({ t: 'guest-join', id: c.id, name: c.name });
+  if (c.role === 'studio') {
+    each(x => x.role === 'guest', g => c.send({ t: 'guest-join', id: g.id, name: g.name }));
+    toRole(['guest', 'remote', 'switcher', 'tally'], { t: 'studio-online' });
+    for (const k of ['stream', 'record']) if (outs[k]) c.send(outs[k].lastStatus || { t: 'out-status', kind: k, state: 'live' });
+  }
+  pushCounts();
+}
+function studioMsg(c, m) {
+  switch (m.t) {
+    case 'state':
+      hub.state = m.state; hub.tally = m.state && m.state.tally;
+      toRole(['remote', 'switcher', 'tally'], { t: 'state', state: m.state });
+      break;
+    case 'levels': case 'thumb':
+      toRole(['remote', 'switcher'], m);
+      break;
+    case 'relay': {
+      const to = hub.clients.get(String(m.to || ''));
+      if (to) to.send(m.msg || {});
+      break;
+    }
+    case 'rtc': {
+      const to = hub.clients.get(String(m.to || ''));
+      if (to && to.role === 'guest') to.send({ t: 'rtc', data: m.data });
+      break;
+    }
+    case 'guest-kick': {
+      const to = hub.clients.get(String(m.id || ''));
+      if (to && to.role === 'guest') { to.send({ t: 'kicked' }); to.close(); }
+      break;
+    }
+    case 'stream-start': startStream(m.opts || {}); break;
+    case 'stream-stop': stopStream(); break;
+    case 'record-start': startRecord(m.opts || {}); break;
+    case 'record-stop': stopRecord(); break;
+    case 'mc-start': startMulti(m.tracks || []); break;
+    case 'mc-stop': stopMulti(); break;
+  }
+}
+setInterval(() => {
+  for (const c of hub.clients.values()) {
+    if (!c.alive) { try { c.socket.destroy(); } catch { } continue; }
+    c.alive = false; c.ping();
+  }
+}, 20000).unref();
+
+/* ---------------- outputs: streaming + recording ---------------- */
+const outs = { stream: null, record: null, mc: null };
+function outStatus(kind, state, msg = '', extra = {}) {
+  const m = Object.assign({ t: 'out-status', kind, state, msg }, extra);
+  if (outs[kind]) outs[kind].lastStatus = m;
+  toStudio(m);
+}
+function redactor(urls) {
+  return s => {
+    let out = String(s);
+    for (const u of urls) {
+      const masked = u.replace(/([^/]{4})[^/]*$/, '$1••••');
+      out = out.split(u).join(masked);
+      const tail = u.split('/').pop();
+      if (tail && tail.length > 6) out = out.split(tail).join(tail.slice(0, 4) + '••••');
+    }
+    return out;
+  };
+}
+function startStream(o) {
+  if (outs.stream) stopStream('Restarting');
+  if (!FF.ok) return outStatus('stream', 'error', 'FFmpeg was not found. Install FFmpeg, or put its full path in config.json as "ffmpeg".');
+  const dests = (Array.isArray(o.dests) ? o.dests : []).map(d => String((d && d.url) || '').trim())
+    .filter(u => /^(rtmps?|srt|udp|rtp):\/\//i.test(u));
+  if (!dests.length) return outStatus('stream', 'error', 'Add at least one destination that starts with rtmp://, rtmps:// or srt://');
+  const vb = clampInt(o.vbit, 300, 60000, 4500), ab = clampInt(o.abit, 64, 320, 160), fps = clampInt(o.fps, 10, 60, 30);
+  const preset = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'].includes(o.preset) ? o.preset : 'veryfast';
+  const args = ['-hide_banner', '-loglevel', 'info', '-stats', '-fflags', '+genpts', '-thread_queue_size', '2048', '-i', 'pipe:0'];
+  if (o.encode === 'copy' && o.codec === 'h264') args.push('-c:v', 'copy');
+  else args.push('-c:v', 'libx264', '-preset', preset, '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-r', String(fps),
+    '-g', String(fps * 2), '-keyint_min', String(fps * 2), '-sc_threshold', '0',
+    '-b:v', vb + 'k', '-maxrate', vb + 'k', '-bufsize', (vb * 2) + 'k');
+  args.push('-c:a', 'aac', '-b:a', ab + 'k', '-ar', '48000', '-ac', '2', '-map', '0:v:0', '-map', '0:a:0?');
+  const fmt = u => /^rtmps?:/i.test(u) ? 'flv' : 'mpegts';
+  if (dests.length === 1) args.push('-f', fmt(dests[0]), dests[0]);
+  else args.push('-flags', '+global_header', '-f', 'tee',
+    dests.map(u => `[f=${fmt(u)}:onfail=ignore]${u.replace(/([[\]|\\])/g, '\\$1')}`).join('|'));
+  const redact = redactor(dests);
+  let proc;
+  try { proc = spawn(cfg.ffmpeg, args, { windowsHide: true }); }
+  catch (e) { return outStatus('stream', 'error', 'FFmpeg could not start: ' + e.message); }
+  const s = { proc, tail: [], user: false, t0: Date.now(), lastStat: 0, dests: dests.length };
+  outs.stream = s;
+  proc.stdin.on('error', () => { });
+  let line = '';
+  proc.stderr.on('data', d => {
+    line += d.toString();
+    const parts = line.split(/[\r\n]+/); line = parts.pop();
+    for (const p of parts) {
+      if (!p.trim()) continue;
+      const st = /frame=\s*(\d+).*?fps=\s*([\d.]+).*?bitrate=\s*([\d.]+\S*).*?speed=\s*([\d.]+)x/.exec(p);
+      if (st) {
+        const now = Date.now();
+        if (now - s.lastStat > 1000) {
+          s.lastStat = now;
+          outStatus('stream', 'live', '', { stats: { frames: +st[1], fps: +st[2], bitrate: st[3], speed: +st[4] }, t0: s.t0 });
+        }
+      } else {
+        s.tail.push(redact(p.trim()));
+        if (s.tail.length > 12) s.tail.shift();
+      }
+    }
+  });
+  proc.on('error', e => { outStatus('stream', 'error', 'FFmpeg error: ' + e.message); });
+  proc.on('exit', code => {
+    if (outs.stream === s) outs.stream = null;
+    if (s.user) outStatus('stream', 'stopped', 'Stream stopped');
+    else {
+      const reason = s.tail.filter(l => /error|failed|refused|invalid|denied|not found|could not|unable/i.test(l)).slice(-3).join(' · ') || s.tail.slice(-2).join(' · ');
+      outStatus('stream', 'error', `Stream ended (code ${code}). ${reason}`);
+    }
+  });
+  outStatus('stream', 'starting', `Connecting to ${dests.length} destination${dests.length > 1 ? 's' : ''}`, { t0: s.t0 });
+}
+function stopStream(msg) {
+  const s = outs.stream; if (!s) return;
+  s.user = true;
+  try { s.proc.stdin.end(); } catch { }
+  setTimeout(() => { try { s.proc.kill(); } catch { } }, 4000).unref();
+  if (msg) outStatus('stream', 'stopped', msg);
+}
+function startRecord(o) {
+  if (outs.record) stopRecord();
+  const ext = o.ext === 'mp4' ? 'mp4' : 'webm';
+  const base = 'tally-' + stamp();
+  const file = path.join(DIRS.rec, base + (ext === 'mp4' ? '.src.mp4' : '.webm'));
+  const ws = fs.createWriteStream(file);
+  const r = { file, ws, base, ext, bytes: 0, t0: Date.now() };
+  ws.on('error', e => outStatus('record', 'error', 'Could not write the recording: ' + e.message));
+  outs.record = r;
+  outStatus('record', 'live', 'Recording to ' + path.basename(DIRS.rec) + '/' + base, { t0: r.t0 });
+}
+function stopRecord() {
+  const r = outs.record; if (!r) return;
+  outs.record = null;
+  r.ws.end(() => {
+    const finalRaw = r.ext === 'mp4' ? path.join(DIRS.rec, r.base + '.mp4') : r.file;
+    if (!FF.ok || cfg.remux === false) {
+      if (r.ext === 'mp4') try { fs.renameSync(r.file, finalRaw); } catch { }
+      return outStatus('record', 'saved', 'Saved ' + path.basename(finalRaw), { file: '/recordings/' + encodeURIComponent(path.basename(finalRaw)) });
+    }
+    outStatus('record', 'saving', 'Finishing the file');
+    const out = path.join(DIRS.rec, r.base + '.mp4');
+    const tmpOut = path.join(DIRS.rec, r.base + '.tmp.mp4');
+    const p = spawn(cfg.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-fflags', '+genpts', '-i', r.file,
+      '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmpOut], { windowsHide: true });
+    p.on('error', () => { });
+    p.on('exit', code => {
+      if (code === 0) {
+        try { fs.renameSync(tmpOut, out); fs.unlinkSync(r.file); } catch { }
+        outStatus('record', 'saved', 'Saved ' + path.basename(out), { file: '/recordings/' + encodeURIComponent(path.basename(out)) });
+      } else {
+        try { fs.unlinkSync(tmpOut); } catch { }
+        if (r.ext === 'mp4') try { fs.renameSync(r.file, finalRaw); } catch { }
+        outStatus('record', 'saved', 'Saved ' + path.basename(finalRaw), { file: '/recordings/' + encodeURIComponent(path.basename(finalRaw)) });
+      }
+    });
+  });
+}
+
+/* ---------------- MultiCorder: one file per input ---------------- */
+function startMulti(tracks) {
+  if (outs.mc) stopMulti();
+  const base = 'tally-' + stamp();
+  const map = new Map();
+  for (const t of tracks.slice(0, 16)) {
+    const ch = clampInt(t.ch, 10, 40, 10);
+    const ext = t.ext === 'mp4' ? 'mp4' : 'webm';
+    const nm = cleanName(String(t.name || 'input'), 'input').replace(/\.[^.]*$/, '').slice(0, 40);
+    const b = `${base}-${ch - 9}-${nm}`;
+    const file = path.join(DIRS.rec, b + (ext === 'mp4' ? '.src.mp4' : '.src.webm'));
+    const ws = fs.createWriteStream(file);
+    ws.on('error', e => outStatus('mc', 'error', 'MultiCorder could not write a file: ' + e.message));
+    map.set(ch, { file, ws, base: b, ext, bytes: 0, audioOnly: !!t.audioOnly });
+  }
+  outs.mc = map;
+  outStatus('mc', 'live', `MultiCorder recording ${map.size} input${map.size === 1 ? '' : 's'}`);
+}
+function finishFile(r) {
+  return new Promise(done => r.ws.end(() => {
+    const out = path.join(DIRS.rec, r.base + (r.audioOnly ? '.m4a' : '.mp4'));
+    if (!FF.ok || cfg.remux === false) {
+      const raw = path.join(DIRS.rec, r.base + '.' + r.ext);
+      try { fs.renameSync(r.file, raw); } catch { }
+      return done(path.basename(raw));
+    }
+    const tmp = out.replace(/(\.\w+)$/, '.tmp$1');
+    const args = ['-hide_banner', '-loglevel', 'error', '-y', '-fflags', '+genpts', '-i', r.file];
+    if (r.audioOnly) args.push('-vn', '-c:a', 'aac', '-b:a', '192k', tmp);
+    else if (r.ext === 'mp4') args.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmp);
+    else args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmp);
+    const p = spawn(cfg.ffmpeg, args, { windowsHide: true });
+    p.on('error', () => { });
+    p.on('exit', code => {
+      if (code === 0) { try { fs.renameSync(tmp, out); fs.unlinkSync(r.file); } catch { } return done(path.basename(out)); }
+      try { fs.unlinkSync(tmp); } catch { }
+      const raw = path.join(DIRS.rec, r.base + '.' + r.ext);
+      try { fs.renameSync(r.file, raw); } catch { }
+      done(path.basename(raw));
+    });
+  }));
+}
+async function stopMulti() {
+  const map = outs.mc; if (!map) return;
+  outs.mc = null;
+  outStatus('mc', 'saving', 'MultiCorder: finishing files');
+  const names = await Promise.all([...map.values()].map(finishFile));
+  outStatus('mc', 'saved', `MultiCorder saved ${names.length} file${names.length === 1 ? '' : 's'} in the recordings folder`, { files: names });
+}
+
+/* ---------------- network stream inputs (SRT, RTSP, RTMP, HLS, UDP) through FFmpeg ---------------- */
+// FFmpeg pulls the stream and re-encodes it to low-latency WebM, which the studio page plays like a video.
+const netins = new Map(); // input id -> { proc, err }
+const NET_OK = /^(srt|rtsp|rtsps|rtmp|rtmps|udp|rtp|https?|tcp):\/\//i;
+function netIn(req, res, q) {
+  if (!isLocal(req.socket.remoteAddress || '')) return send(res, 403, 'Only the studio can open network inputs');
+  const id = String(q.get('id') || '').slice(0, 40), url = String(q.get('url') || '').trim();
+  if (!FF.ok) return send(res, 503, 'FFmpeg was not found, so network inputs are off.');
+  if (!NET_OK.test(url)) return send(res, 400, 'Use an address that starts with srt://, rtsp://, rtmp://, udp://, http:// or https://');
+  const old = netins.get(id); if (old && old.proc) { try { old.proc.kill('SIGKILL'); } catch { } }
+  const args = ['-hide_banner', '-loglevel', 'error', '-fflags', '+nobuffer+genpts', '-flags', 'low_delay'];
+  if (/^rtsps?:/i.test(url)) args.push('-rtsp_transport', 'tcp');
+  if (/^(rtsp|rtmp|https?):/i.test(url)) args.push('-rw_timeout', '15000000');
+  args.push('-i', url, '-map', '0:v:0?', '-map', '0:a:0?',
+    '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '5M', '-crf', '10', '-g', '60', '-auto-alt-ref', '0', '-lag-in-frames', '0',
+    '-vf', "scale='min(1920,iw)':-2", '-c:a', 'libopus', '-b:a', '128k', '-ar', '48000', '-ac', '2',
+    '-f', 'webm', '-live', '1', '-cluster_time_limit', '400', 'pipe:1');
+  let proc;
+  try { proc = spawn(cfg.ffmpeg, args, { windowsHide: true }); }
+  catch (e) { return send(res, 500, 'FFmpeg could not start: ' + e.message); }
+  const st = { proc, err: '' };
+  netins.set(id, st);
+  let started = false;
+  proc.stderr.on('data', d => { st.err = (st.err + d.toString()).slice(-600); });
+  proc.stdout.on('data', chunk => {
+    if (!started) { started = true; res.writeHead(200, { 'Content-Type': 'video/webm', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }); }
+    res.write(chunk);
+  });
+  proc.on('error', e => { st.err = e.message; });
+  proc.on('exit', () => {
+    if (!started) send(res, 502, (st.err || 'The stream could not be opened.').trim().split('\n').slice(-2).join(' '));
+    else res.end();
+    if (netins.get(id) === st) st.proc = null;
+  });
+  req.on('close', () => { try { proc.kill('SIGKILL'); } catch { } });
+}
+
+/* ---------------- PTZ cameras: VISCA over IP ---------------- */
+// proto 'sony' = VISCA over IP with the 8-byte header (UDP 52381); 'udp' / 'tcp' = raw VISCA (PTZOptics and similar, UDP 1259 / TCP 5678)
+const viscaSeq = new Map();
+const hex = b => Buffer.from(b);
+function viscaCmd(cmd, a) {
+  const sp = (v, max) => Math.max(1, Math.min(max, Math.round(Number(v) || 0)));
+  const ps = sp(a.speed != null ? a.speed * 0x18 : 10, 0x18), ts = sp(a.speed != null ? a.speed * 0x14 : 10, 0x14);
+  const zs = Math.max(0, Math.min(7, Math.round((a.speed != null ? a.speed : 0.5) * 7)));
+  const dirs = { up: [3, 1], down: [3, 2], left: [1, 3], right: [2, 3], upleft: [1, 1], upright: [2, 1], downleft: [1, 2], downright: [2, 2], stop: [3, 3] };
+  const p = Math.max(0, Math.min(254, Math.round(Number(a.preset) || 0)));
+  switch (cmd) {
+    case 'move': { const d = dirs[String(a.dir || 'stop').toLowerCase()] || dirs.stop; return [0x81, 0x01, 0x06, 0x01, ps, ts, d[0], d[1], 0xFF]; }
+    case 'stop': return [0x81, 0x01, 0x06, 0x01, 1, 1, 3, 3, 0xFF];
+    case 'zoomin': return [0x81, 0x01, 0x04, 0x07, 0x20 | zs, 0xFF];
+    case 'zoomout': return [0x81, 0x01, 0x04, 0x07, 0x30 | zs, 0xFF];
+    case 'zoomstop': return [0x81, 0x01, 0x04, 0x07, 0x00, 0xFF];
+    case 'focusauto': return [0x81, 0x01, 0x04, 0x38, 0x02, 0xFF];
+    case 'focusnear': return [0x81, 0x01, 0x04, 0x08, 0x03, 0xFF];
+    case 'focusfar': return [0x81, 0x01, 0x04, 0x08, 0x02, 0xFF];
+    case 'focusstop': return [0x81, 0x01, 0x04, 0x08, 0x00, 0xFF];
+    case 'home': return [0x81, 0x01, 0x06, 0x04, 0xFF];
+    case 'recall': return [0x81, 0x01, 0x04, 0x3F, 0x02, p, 0xFF];
+    case 'store': return [0x81, 0x01, 0x04, 0x3F, 0x01, p, 0xFF];
+    case 'power': return [0x81, 0x01, 0x04, 0x00, a.on === false || a.on === 'off' ? 0x03 : 0x02, 0xFF];
+  }
+  return null;
+}
+function ptzSend(o) {
+  return new Promise(resolve => {
+    const host = String(o.host || '').trim();
+    if (!/^[\w.-]+$/.test(host)) return resolve({ ok: false, error: 'Camera address is missing or not valid' });
+    const body = viscaCmd(String(o.cmd || '').toLowerCase(), o);
+    if (!body) return resolve({ ok: false, error: 'Unknown PTZ command' });
+    const proto = ['sony', 'udp', 'tcp'].includes(o.proto) ? o.proto : 'sony';
+    const port = clampInt(o.port, 1, 65535, proto === 'sony' ? 52381 : proto === 'udp' ? 1259 : 5678);
+    let pkt = hex(body);
+    if (proto === 'sony') {
+      const key = host + ':' + port, seq = ((viscaSeq.get(key) || 0) + 1) >>> 0; viscaSeq.set(key, seq);
+      const h = Buffer.alloc(8); h.writeUInt16BE(0x0100, 0); h.writeUInt16BE(body.length, 2); h.writeUInt32BE(seq, 4);
+      pkt = Buffer.concat([h, pkt]);
+    }
+    if (proto === 'tcp') {
+      const s = require('net').connect({ host, port, timeout: 1500 }, () => { s.end(pkt); resolve({ ok: true }); });
+      s.on('error', e => resolve({ ok: false, error: e.message })); s.on('timeout', () => { s.destroy(); resolve({ ok: false, error: 'Camera did not answer' }); });
+      return;
+    }
+    const u = dgram.createSocket('udp4');
+    u.send(pkt, port, host, err => { u.close(); resolve(err ? { ok: false, error: err.message } : { ok: true }); });
+  });
+}
+
+/* ---------------- HTTP API ---------------- */
+async function api(req, res, u, route) {
+  const q = u.searchParams;
+  if (route === 'info') return sendJson(res, info());
+  if (route === 'netin') return netIn(req, res, q);
+  if (route === 'netin-error') { const st = netins.get(String(q.get('id') || '')); return sendJson(res, { error: st ? st.err.trim().split('\n').slice(-2).join(' ') : '' }); }
+  if (route === 'ptz' && req.method === 'POST') {
+    if (!isLocal(req.socket.remoteAddress || '')) return send(res, 403, 'PTZ control is only allowed from the studio');
+    let o; try { o = JSON.parse((await readBody(req, 4096)).toString('utf8')); } catch { return send(res, 400, 'Not JSON'); }
+    return sendJson(res, await ptzSend(o));
+  }
+  if (route === 'state') return sendJson(res, hub.state || {});
+  if (route === 'tally') return sendJson(res, hub.tally || { program: [], preview: [] });
+  if (route === 'media' && req.method === 'GET') return sendJson(res, await listDir(DIRS.media, '/media/'));
+  if (route === 'recordings' && req.method === 'GET') return sendJson(res, await listDir(DIRS.rec, '/recordings/'));
+  if (route === 'upload' && (req.method === 'PUT' || req.method === 'POST')) {
+    if (!isLocal(req.socket.remoteAddress || '')) return send(res, 403, 'Uploads are only allowed from this computer');
+    const dir = q.get('dir') === 'rec' ? DIRS.rec : DIRS.media;
+    const name = uniqueFile(dir, cleanName(q.get('name'), 'upload.bin'));
+    const file = path.join(dir, name);
+    const ws = fs.createWriteStream(file);
+    req.pipe(ws);
+    ws.on('finish', () => sendJson(res, { name, url: (dir === DIRS.rec ? '/recordings/' : '/media/') + encodeURIComponent(name) }));
+    ws.on('error', e => send(res, 500, e.message));
+    return;
+  }
+  if (route === 'projects') {
+    const list = (await fsp.readdir(DIRS.proj)).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).sort();
+    return sendJson(res, list);
+  }
+  if (route === 'project') {
+    const name = cleanName(q.get('name') || 'autosave', 'autosave').replace(/\.json$/i, '');
+    const file = path.join(DIRS.proj, name + '.json');
+    if (req.method === 'GET') {
+      try { return send(res, 200, await fsp.readFile(file), 'application/json; charset=utf-8'); }
+      catch { return send(res, 404, 'No such project'); }
+    }
+    if (req.method === 'POST' || req.method === 'PUT') {
+      if (!isLocal(req.socket.remoteAddress || '')) return send(res, 403, 'Projects can only be saved from this computer');
+      const body = await readBody(req);
+      try { JSON.parse(body.toString('utf8')); } catch { return send(res, 400, 'Not JSON'); }
+      await fsp.writeFile(file, body);
+      return sendJson(res, { ok: true, name });
+    }
+    if (req.method === 'DELETE') {
+      if (!isLocal(req.socket.remoteAddress || '')) return send(res, 403, 'Not allowed');
+      try { await fsp.unlink(file); } catch { }
+      return sendJson(res, { ok: true });
+    }
+  }
+  return send(res, 404, 'Unknown API route');
+}
+// function API: /api/?Function=Cut&Input=3&Value=...
+function apiFunction(req, res, u) {
+  const args = {};
+  let fn = '', pin = '';
+  for (const [k, v] of u.searchParams) {
+    const lk = k.toLowerCase();
+    if (lk === 'function' || lk === 'fn') fn = v;
+    else if (lk === 'pin') pin = v;
+    else args[k] = v;
+  }
+  if (!fn) return sendJson(res, { name: 'Tally Studio', state: hub.state || {}, hint: 'Call /api/?Function=Cut or see /studio/ Help for all functions' });
+  if (cfg.pin && pin !== String(cfg.pin) && !isLocal(req.socket.remoteAddress || '')) return send(res, 403, 'Wrong or missing Pin');
+  const n = toStudio({ t: 'cmd', fn, args, from: 'http' });
+  if (!n) return send(res, 503, 'The studio is not open');
+  send(res, 200, 'Function completed successfully.', 'text/plain; charset=utf-8', { 'Access-Control-Allow-Origin': '*' });
+}
+
+async function handle(req, res) {
+  try {
+    const u = new URL(req.url, 'http://local');
+    const p = decodeURIComponent(u.pathname);
+    if (p === '/api' || p === '/api/') return apiFunction(req, res, u);
+    if (p.startsWith('/api/')) return await api(req, res, u, p.slice(5).replace(/\/$/, ''));
+    if (p.startsWith('/media/')) { const f = safeJoin(DIRS.media, p.slice(7)); return f ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
+    if (p.startsWith('/recordings/')) { const f = safeJoin(DIRS.rec, p.slice(12)); return f ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
+    if (SEA) {
+      // pages packed inside the .exe
+      const key = 'public' + (p.endsWith('/') ? p + 'index.html' : p);
+      const data = asset(key);
+      if (data) return send(res, 200, data, MIME[path.extname(key).toLowerCase()] || 'application/octet-stream', { 'Cache-Control': 'no-cache' });
+      if (ASSETS.has('public' + p + '/index.html')) { res.writeHead(302, { Location: p + '/' + u.search }); return res.end(); }
+      return send(res, 404, 'Not found');
+    }
+    const f = safeJoin(DIRS.pub, p);
+    if (!f) return send(res, 404, 'Not found');
+    let st = null; try { st = await fsp.stat(f); } catch { }
+    if (st && st.isDirectory() && !p.endsWith('/')) { res.writeHead(302, { Location: p + '/' + u.search }); return res.end(); }
+    return sendFile(req, res, f);
+  } catch (e) {
+    try { send(res, 500, String((e && e.message) || e)); } catch { }
+  }
+}
+function onUpgrade(req, socket) {
+  if (!req.url.startsWith('/ws')) { socket.destroy(); return; }
+  wsAccept(req, socket, onClient);
+}
+
+
+/* ---------------- Wi-Fi discovery: announce this studio so Tally Switcher can find it ---------------- */
+function broadcastAddrs() {
+  const out = new Set(['255.255.255.255']);
+  for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) {
+    if (a.family !== 'IPv4' || a.internal || !a.netmask) continue;
+    const ip = a.address.split('.').map(Number), mask = a.netmask.split('.').map(Number);
+    out.add(ip.map((b, i) => (b & mask[i]) | (~mask[i] & 255)).join('.'));
+  }
+  return [...out];
+}
+function startBeacon() {
+  if (!cfg.discoveryPort) return;
+  const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+  sock.on('error', () => { });
+  sock.bind(0, () => {
+    try { sock.setBroadcast(true); } catch { }
+    const tick = () => {
+      const msg = Buffer.from(JSON.stringify({ app: 'tally-studio', id: INSTANCE, ips: lanIps(), name: cfg.name || os.hostname(), port: cfg.port, pin: !!cfg.pin, studio: counts().studio > 0 }));
+      for (const addr of broadcastAddrs()) sock.send(msg, cfg.discoveryPort, addr, () => { });
+    };
+    tick();
+    setInterval(tick, 2000).unref();
+  });
+}
+
+/* ---------------- start ---------------- */
+let httpsUp = false;
+const httpServer = http.createServer(handle);
+httpServer.on('upgrade', onUpgrade);
+httpServer.on('error', e => {
+  fatal(e.code === 'EADDRINUSE' ? `\n  Port ${cfg.port} is already in use. Is Tally Studio already running? Or change "port" in config.json.\n` : String(e && e.stack || e));
+});
+httpServer.listen(cfg.port, cfg.host, () => {
+  startBeacon();
+  const cert = ensureCert();
+  const ips = lanIps();
+  const banner = () => {
+    console.log('\n  TALLY STUDIO is running\n');
+    console.log(`  Studio (open on this computer):  http://localhost:${cfg.port}/studio/`);
+    for (const ip of ips) {
+      console.log(`  Remote control (phone/tablet):   http://${ip}:${cfg.port}/remote/`);
+      console.log(`  Tally Switcher connects to:      ${ip}:${cfg.port}`);
+      if (httpsUp) console.log(`  Remote guest camera:             https://${ip}:${cfg.httpsPort}/guest/`);
+    }
+    console.log(`  HTTP API:                        http://localhost:${cfg.port}/api/?Function=Cut`);
+    console.log(`  FFmpeg: ${FF.ok ? FF.version : 'not found (streaming disabled, recording saves WebM)'}`);
+    if (!httpsUp) console.log('  HTTPS: off (guests on other devices need it for their camera)');
+    if (cfg.pin) console.log('  Remote PIN is set in config.json');
+    console.log(SEA ? '\n  Close this window to stop Tally Studio.\n' : '\n  Press Ctrl+C to stop.\n');
+    if (SEA && cfg.openBrowser !== false && !banner.opened) { banner.opened = true; openBrowser(`http://localhost:${cfg.port}/studio/`); }
+  };
+  if (cert) {
+    const s = https.createServer(cert, handle);
+    s.on('upgrade', onUpgrade);
+    s.on('error', e => { console.error('HTTPS server:', e.message); banner(); });
+    s.listen(cfg.httpsPort, cfg.host, () => { httpsUp = true; banner(); });
+  } else banner();
+});
+function shutdown() {
+  if (outs.stream) stopStream();
+  if (outs.record) stopRecord();
+  setTimeout(() => process.exit(0), 1500);
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

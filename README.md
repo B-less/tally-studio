@@ -1,0 +1,64 @@
+# Tally Studio
+
+A live production studio that runs on this computer, with a phone/tablet controller and remote guests.
+
+The hardware-style **Tally Switcher** is a separate app (in the `TallySwitcher` folder next to this one). It finds this studio over Wi-Fi and controls it. See its README.
+
+## Start
+Double-click `TallyStudio.exe` (in `dist/`, or build it with `node build-exe.js`). It opens the studio at http://localhost:8088/studio/ and its window prints the links for the remote controller, tally lights and guests. Keep the window open; closing it stops the studio. Settings, recordings and projects are kept in the folder next to the .exe.
+
+Without the .exe: double-click `start.bat` or run `node server.js`.
+
+**Phones and tablets on your Wi-Fi:** double-click `allow-wifi.bat` next to the .exe once and say yes when Windows asks. It lets only this .exe through Windows Firewall, and only for devices on your own network. Without it, Windows blocks phones when the Wi-Fi is set to Public.
+
+## Controller on Android, iPad and iPhone
+The studio runs on the PC. Phones and tablets control it over Wi-Fi with **Tally Remote**: switching, T-bar, transitions, overlays, audio, titles, media, record/stream, replay and tally lights.
+
+- **Android:** install `TallyRemote.apk` (from GitHub, see below, or build it in `android/`). It finds the studio on the Wi-Fi by itself and goes straight back to it next time. **Tally light** turns the screen red or green for one camera; **Back** returns to the studio list. Android asks you to allow installing apps from your browser or file manager the first time.
+- **iPad and iPhone:** open `http://<PC address>:8088/remote/` in Safari (the address is in the studio's Connect window), tap **Share**, then **Add to Home Screen**. It opens full screen with its own icon, like an app.
+- Any other phone, tablet or computer: open the same address in a browser.
+
+## Building on GitHub
+`.github/workflows/build.yml` builds `TallyStudio.exe` and `TallyRemote.apk` on every push. Download them from the run's **Artifacts**; push a tag like `v1.0` to attach them to a GitHub Release. To build the APK here instead: `cd android` then `gradlew assembleRelease` (needs Java 17+ and the Android SDK).
+
+FFmpeg must be installed for streaming, MP4 recording and network inputs (set its path in `config.json` if it isn't on PATH).
+
+## Features
+- **Inputs:** camera, screen share, video, playlist, image, audio file, titles (lower third, ticker, scoreboard, countdown, headline), multi-layer scenes, colour, bars, clock, mic, remote guest, instant replay, and **network streams** (SRT, RTSP, RTMP, HLS, UDP, pulled through FFmpeg).
+- **Switching:** click for preview, double-click to cut, Cut/Auto, T-bar, next transition, 4 quick-play transitions, a GO button on each input. Transitions: Mix, Dip, Wipe (9 patterns), Push, Slide, V slide, Zoom, Fly, Cross zoom, Fly rotate, Cube, Cube zoom, Merge, Alpha fade, Stinger.
+- **8 overlay channels** (full or picture-in-picture), each with its own transition (fade, cut, zoom, four slides or a stinger), "All off", fade to black.
+- **Picture:** chroma key (WebGL), zoom/pan, crop, rotate, mirror/flip, colour correction (brightness, contrast, saturation, hue, temperature), waveform and vectorscope (Scopes).
+- **Audio mixer:** fader, mute, solo, audio-follows-video, balance and meters per input; 7 extra buses (A–G) with their own faders; EQ, compressor, noise gate and delay per input; listen to master or any bus; mix-minus for guests.
+- **Record and stream:** up to 5 RTMP/SRT destinations through FFmpeg, MP4 recording, each with a choice of picture (program or vertical 9:16) and sound (master or a bus). **MultiCorder** records chosen inputs to separate files at the same time.
+- **Instant replay:** up to 4 camera angles, Mark In / Mark Out events with names and tags, highlight playback of all events, quad view, slow motion, auto take and return.
+- **PTZ cameras:** VISCA over IP (Sony UDP 52381, PTZOptics UDP/TCP); pan, tilt, zoom, focus, 8 presets, and a preset that recalls when an input goes to preview.
+- **Output windows:** program, multiview (preview, program and every input with tally) and vertical 9:16, for projectors and second monitors. Snapshots and full screen.
+- **Automation:** scripts (one function per line, Wait, Loop), triggers on each input (goes on air, leaves, overlay in/out, video ends, countdown), keyboard and MIDI shortcuts, custom buttons on the phone controller.
+- Remote controller (`/remote/`), tally lights (`/remote/#tally`), WebRTC guests (`/guest/`, HTTPS).
+- Wi-Fi discovery: announces itself on UDP port 8089 so the Tally Switcher app can find it.
+- HTTP API: `/api/?Function=Cut`, `/api/state`, `/api/tally` (full function list under Help in the studio).
+- Projects: autosave, named saves, import/export.
+
+## Network inputs
+Add input, then Network stream, and type the address:
+- `srt://192.168.1.50:9000` connects to a sender; `srt://0.0.0.0:9000?mode=listener` waits for one to connect to this computer.
+- `rtsp://user:pass@192.168.1.60:554/stream1` for IP and PTZ cameras.
+- `rtmp://…`, `https://…/live.m3u8`, `udp://0.0.0.0:5000` also work.
+
+FFmpeg decodes each stream, so it needs FFmpeg installed and adds about a second of delay.
+
+## Scripts and shortcuts
+Open **Automate**. A script line is a function name and its values, the same as the HTTP API:
+```
+OverlayInput1In Input=4
+Wait 3000
+OverlayInput1Out
+SetText Input=3 Value="Back after the break"
+```
+MIDI faders can pass their value: `SetVolume Input=1 Value={db}`.
+
+## Settings
+`config.json`: `name` (shown in the Tally Switcher, defaults to the computer name), ports, `discoveryPort` (0 turns Wi-Fi discovery off), a `pin` for remotes and switchers, the `ffmpeg` path, `iceServers` for guests outside your network.
+
+## Limits
+Compositing runs in the browser, so there is no NDI or OMT, no SDI/capture-card output and no built-in virtual webcam (capture an output window in OBS for one). Zoom calls, PowerPoint and web pages can't be inputs directly; share them with Screen instead. Guests outside your network need port forwarding or a TURN server.

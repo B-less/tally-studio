@@ -1,0 +1,101 @@
+/* Tally design language: shared by the studio, remote and guest pages */
+:root{
+  --desk:#0D0F10; --desk-2:#14171A; --desk-ink:#D6DCE1; --desk-ink-2:#8A939B;
+  --chassis:#23272B; --chassis-hi:#2D3237; --chassis-lo:#191B1E;
+  --zone:#1D2023; --groove:#0E1012; --silk:#8E979F; --silk-hi:#C9D0D6;
+  --cap:#3A3F45; --cap-top:#454B52; --cap-ink:#C9D0D6;
+  --lcd:#0A0E11; --lcd-line:#23303A; --lcd-ink:#DCE5EC; --lcd-dim:#7D8C98;
+  --red:#E3281F; --red-hot:#FF6A5A; --green:#16A34A; --green-hot:#5CE08A;
+  --amber:#F0A000; --amber-hot:#FFD06A; --blue:#2F7DF6; --blue-hot:#8DBBFF;
+  --led:#FF3B2F; --focus:#4EA1FF;
+  --cond:"Barlow Condensed","Arial Narrow","Roboto Condensed",system-ui,sans-serif;
+  --sans:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:"Share Tech Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--desk);color:var(--desk-ink);font:400 15px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+canvas{display:block;max-width:100%}
+.hidden{display:none!important}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+
+/* chassis */
+.chassis{position:relative;background:
+  repeating-linear-gradient(90deg,rgba(255,255,255,.012) 0 2px,rgba(0,0,0,.012) 2px 4px),
+  linear-gradient(var(--chassis-hi),var(--chassis) 30%,var(--chassis-lo));
+  border-radius:14px;color:var(--cap-ink);
+  box-shadow:0 18px 40px rgba(0,0,0,.4),0 2px 0 #000,inset 0 1px 0 rgba(255,255,255,.1),inset 0 -2px 0 rgba(0,0,0,.4)}
+.screw{position:absolute;width:12px;height:12px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#6A7178,#2B2F33 70%);box-shadow:inset 0 0 0 1px #16181A,0 1px 0 rgba(255,255,255,.08)}
+.screw::after{content:"";position:absolute;left:2px;right:2px;top:5px;height:2px;background:#15171A;transform:rotate(35deg)}
+.screw.tl{left:6px;top:6px}.screw.tr{right:6px;top:6px}.screw.bl{left:6px;bottom:6px}.screw.br{right:6px;bottom:6px}
+.zone{background:var(--zone);border-radius:8px;padding:9px 11px 11px;box-shadow:inset 0 1px 3px rgba(0,0,0,.7),0 1px 0 rgba(255,255,255,.06);min-width:0}
+.legend{font:600 11.5px/1 var(--cond);letter-spacing:.16em;text-transform:uppercase;color:var(--silk);margin:0 0 8px;display:flex;align-items:center;gap:8px}
+.legend::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,#3A4046,transparent)}
+.legend .lx{order:2;letter-spacing:.06em}
+
+/* keycaps */
+.k{position:relative;font:600 13px/1.05 var(--cond);letter-spacing:.08em;text-transform:uppercase;color:var(--cap-ink);
+  background:linear-gradient(var(--cap-top),var(--cap));border:1px solid #0B0C0D;border-radius:5px;
+  min-height:40px;min-width:40px;padding:0 9px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),inset 0 -2px 0 rgba(0,0,0,.25),0 3px 0 #0A0B0C,0 4px 6px rgba(0,0,0,.45);
+  transition:background .05s,box-shadow .05s,color .05s,transform .05s;white-space:nowrap}
+.k:active{transform:translateY(2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 1px 0 #0A0B0C,0 1px 2px rgba(0,0,0,.5)}
+.k:disabled{opacity:.4;cursor:not-allowed}
+.k.red{color:#fff;background:radial-gradient(ellipse at 50% 35%,var(--red-hot),var(--red) 55%,#A3140E);text-shadow:0 0 6px rgba(255,255,255,.5);
+  box-shadow:0 0 16px rgba(255,50,35,.55),inset 0 1px 0 rgba(255,255,255,.35),0 3px 0 #0A0B0C}
+.k.green{color:#fff;background:radial-gradient(ellipse at 50% 35%,var(--green-hot),var(--green) 55%,#0B6B30);text-shadow:0 0 6px rgba(255,255,255,.45);
+  box-shadow:0 0 16px rgba(40,210,100,.45),inset 0 1px 0 rgba(255,255,255,.35),0 3px 0 #0A0B0C}
+.k.amber{color:#2A1A00;background:radial-gradient(ellipse at 50% 35%,var(--amber-hot),var(--amber) 60%,#B87400);
+  box-shadow:0 0 16px rgba(255,170,0,.45),inset 0 1px 0 rgba(255,255,255,.4),0 3px 0 #0A0B0C}
+.k.white{color:#1B1E21;background:radial-gradient(ellipse at 50% 35%,#FFFFFF,#DDE3E8 60%,#AAB2B9);
+  box-shadow:0 0 12px rgba(255,255,255,.3),inset 0 1px 0 #fff,0 3px 0 #0A0B0C}
+.k.blue{color:#fff;background:radial-gradient(ellipse at 50% 35%,var(--blue-hot),var(--blue) 60%,#1446A0);
+  box-shadow:0 0 14px rgba(60,130,255,.45),inset 0 1px 0 rgba(255,255,255,.35),0 3px 0 #0A0B0C}
+.k.blink{animation:blink 1s steps(2,start) infinite}
+@keyframes blink{50%{color:var(--cap-ink);background:linear-gradient(var(--cap-top),var(--cap));box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 3px 0 #0A0B0C;text-shadow:none}}
+@media (prefers-reduced-motion:reduce){.k.blink{animation:none}}
+.k.big{min-height:64px;font-size:18px;letter-spacing:.12em}
+.k.sm{min-height:30px;min-width:30px;padding:0 7px;font-size:12px}
+.keys{display:grid;gap:7px}
+.keys.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.keys.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.keys.c4{grid-template-columns:repeat(4,minmax(0,1fr))}
+
+/* LCD widgets */
+.lcd{background:var(--lcd);border:2px solid #000;border-radius:4px;box-shadow:inset 0 0 0 1px #1C252C,0 1px 0 rgba(255,255,255,.07);color:var(--lcd-ink);padding:8px 10px}
+.lf{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px;align-items:center;font:500 13px/1.1 var(--cond);color:var(--lcd-dim);letter-spacing:.04em}
+.lf select,.lf input[type=text],.lf input[type=number],.lf input[type=password],.lf input[type=url],.lf textarea{background:#111820;border:1px solid var(--lcd-line);border-radius:3px;min-height:34px;padding:0 8px;color:var(--lcd-ink);font:500 14px/1.2 var(--sans);width:100%;min-width:0}
+.lf textarea{padding:6px 8px;min-height:60px;resize:vertical}
+.lf input[type=color]{width:100%;height:32px;border:1px solid var(--lcd-line);border-radius:3px;background:#111820;padding:2px}
+.lf input[type=range]{width:100%;accent-color:var(--amber)}
+.lf input[type=file]{font:500 12px var(--sans);color:var(--lcd-dim);width:100%;min-width:0}
+.lf input[type=file]::file-selector-button{background:#1B2630;color:var(--lcd-ink);border:1px solid var(--lcd-line);border-radius:3px;padding:6px 10px;margin-right:8px;cursor:pointer}
+.lchk{display:flex;align-items:center;gap:8px;font:500 13px/1.2 var(--cond);color:var(--lcd-ink);letter-spacing:.03em;min-height:30px}
+.lchk input{width:17px;height:17px;accent-color:var(--amber)}
+.lbtns{display:flex;gap:6px;flex-wrap:wrap}
+.lbtn{background:#15202A;border:1px solid var(--lcd-line);border-radius:3px;color:var(--lcd-ink);font:600 13px/1 var(--cond);letter-spacing:.04em;min-height:32px;padding:0 10px;cursor:pointer}
+.lbtn:hover{border-color:#3C5061}
+.lbtn.on{background:var(--amber);border-color:var(--amber);color:#1E1400}
+.lbtn.danger{border-color:#5a2420;color:#FFB3AB}
+.hint{color:var(--lcd-dim);font-size:14px;margin:0}
+.err{color:#FF8A80;font-weight:500;margin:0}
+.err:empty{display:none}
+
+/* dialogs */
+dialog{border:0;border-radius:12px;background:linear-gradient(var(--chassis-hi),var(--chassis));color:var(--cap-ink);padding:18px;width:min(520px,calc(100vw - 24px));max-height:calc(100vh - 24px);box-shadow:0 20px 60px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.1)}
+dialog.wide{width:min(760px,calc(100vw - 24px))}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h2{margin:0 0 12px;font:700 22px/1.1 var(--cond);letter-spacing:.06em;color:#EEF1F3}
+dialog h3{margin:14px 0 8px;font:700 15px/1.1 var(--cond);letter-spacing:.12em;text-transform:uppercase;color:var(--silk-hi)}
+dialog form{display:grid;gap:10px}
+dialog .lcd{display:grid;gap:9px}
+dialog p{margin:0 0 10px;max-width:70ch;color:var(--silk-hi)}
+.row-end{display:flex;justify-content:flex-end;gap:8px;margin-top:8px;flex-wrap:wrap}
+.row-end .sp{margin-right:auto}
+table.kb{border-collapse:collapse;width:100%;margin-bottom:14px}
+table.kb td{padding:6px 8px;border-bottom:1px solid #3A4046;vertical-align:top;color:var(--silk-hi)}
+kbd,code{font:400 13px/1.2 var(--mono);background:#15181B;border:1px solid #454B52;border-radius:3px;padding:2px 6px;color:#E6EAED;word-break:break-all}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#0A0E11;color:var(--lcd-ink);border:1px solid var(--lcd-line);padding:10px 16px;border-radius:6px;font:500 14px/1.3 var(--sans);z-index:90;max-width:calc(100vw - 32px);box-shadow:0 6px 24px rgba(0,0,0,.4)}
+.toast:empty{display:none}
