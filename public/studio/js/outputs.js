@@ -111,6 +111,22 @@ export function joinUrl(d) {
   if (/^srt:/i.test(url)) return url;
   return url.replace(/\/+$/, '') + '/' + key;
 }
+/* Catch the usual paste mistakes before FFmpeg turns them into "I/O error". */
+export function destProblem(d, i) {
+  const url = String(d.url || '').trim(), key = String(d.key || '').trim(), n = `Destination ${i + 1}`;
+  if (!url && !key) return '';
+  if (!url) return `${n}: add the server URL (YouTube: rtmp://a.rtmp.youtube.com/live2).`;
+  if (/^https?:\/\//i.test(url)) return `${n}: the server URL is a web address. Use the stream server URL from your platform; it starts with rtmp://, rtmps:// or srt://.`;
+  if (!/^(rtmps?|srt|udp|rtp):\/\//i.test(url)) return `${n}: the server URL must start with rtmp://, rtmps:// or srt://.`;
+  if (/:\/\/./.test(url.replace(/^[a-z]+:\/\//i, ''))) return `${n}: the server URL has a second address inside it. Put only the server URL here and the stream key in its own box.`;
+  if (/^[a-z]+:\/\//i.test(key) || /^www\./i.test(key)) {
+    const cc = /youtube\.com\/closedcaption|upload\.youtube\.com/i.test(key) ? " That's YouTube's closed-captions address, not the key." : '';
+    return `${n}: the stream key box has a web address in it.${cc} Copy the Stream key instead; on YouTube it looks like abcd-efgh-ijkl-mnop-qrst.`;
+  }
+  if (/\s/.test(key)) return `${n}: the stream key has a space in it. Copy it again.`;
+  return '';
+}
+export function streamProblems(s) { return s.dests.map(destProblem).filter(Boolean); }
 export function startStream(settings) {
   if (strRT.mr) return;
   if (!link || !link.open) { toast('Streaming needs the Tally Studio server. Start it with start.bat.'); return; }
@@ -118,6 +134,8 @@ export function startStream(settings) {
   const s = settings || streamSettings();
   const dests = s.dests.map(d => ({ url: joinUrl(d) })).filter(d => d.url);
   if (!dests.length) { toast('Add a stream destination first (Stream settings).'); return 'settings'; }
+  const bad = streamProblems(s);
+  if (bad.length) { S.stream = Object.assign(S.stream, { state: 'error', msg: bad.join(' ') }); changed(); toast(bad[0]); return 'settings'; }
   const h264 = pick(['video/webm;codecs=h264,opus', 'video/x-matroska;codecs=avc1,opus']);
   const mime = h264 || pick(['video/webm;codecs=vp8,opus', 'video/webm']);
   try { strRT.mr = recorder(1, mime, Math.max(8e6, s.vbit * 2000), sendChunk(1), { video: s.video, audio: s.audio }); }

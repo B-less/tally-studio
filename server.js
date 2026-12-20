@@ -374,6 +374,8 @@ function startStream(o) {
   const dests = (Array.isArray(o.dests) ? o.dests : []).map(d => String((d && d.url) || '').trim())
     .filter(u => /^(rtmps?|srt|udp|rtp):\/\//i.test(u));
   if (!dests.length) return outStatus('stream', 'error', 'Add at least one destination that starts with rtmp://, rtmps:// or srt://');
+  const nested = dests.find(u => /:\/\/./.test(u.replace(/^[a-z]+:\/\//i, '')));
+  if (nested) return outStatus('stream', 'error', 'A destination has a web address where the stream key should be. Copy the stream key from your platform (on YouTube it looks like abcd-efgh-ijkl-mnop-qrst), not a URL.');
   const vb = clampInt(o.vbit, 300, 60000, 4500), ab = clampInt(o.abit, 64, 320, 160), fps = clampInt(o.fps, 10, 60, 30);
   const preset = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'].includes(o.preset) ? o.preset : 'veryfast';
   const args = ['-hide_banner', '-loglevel', 'info', '-stats', '-fflags', '+genpts', '-thread_queue_size', '2048', '-i', 'pipe:0'];
@@ -418,7 +420,9 @@ function startStream(o) {
     if (s.user) outStatus('stream', 'stopped', 'Stream stopped');
     else {
       const reason = s.tail.filter(l => /error|failed|refused|invalid|denied|not found|could not|unable/i.test(l)).slice(-3).join(' · ') || s.tail.slice(-2).join(' · ');
-      outStatus('stream', 'error', `Stream ended (code ${code}). ${reason}`);
+      const hint = /Error opening output|I\/O error|Input\/output|Connection refused|Broken pipe|End of file|Connection reset|Server returned 4/i.test(reason)
+        ? ' The platform did not accept the stream: check the server URL and stream key, and that the live stream is ready on the platform.' : '';
+      outStatus('stream', 'error', `Stream ended (code ${code}).${hint} Details: ${reason}`);
     }
   });
   outStatus('stream', 'starting', `Connecting to ${dests.length} destination${dests.length > 1 ? 's' : ''}`, { t0: s.t0 });
