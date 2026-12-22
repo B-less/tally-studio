@@ -110,6 +110,7 @@ document.addEventListener('keydown', e => {
     case 'f': cleanOn ? closeClean() : openClean(); break;
     case 'x': openExternal(); break;
     case 'a': addDialog(); break;
+    case 'c': $('#canvasBtn').click(); break;
     case '?': $('#helpBtn').click(); break;
     default: return;
   }

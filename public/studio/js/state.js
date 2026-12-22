@@ -6,7 +6,7 @@ export const TYPES = {
   audio: 'Audio input (mic)', audiofile: 'Audio file', netstream: 'Network stream', guest: 'Remote guest', replay: 'Instant replay', black: 'Black'
 };
 export const TITLE_TEMPLATES = {
-  lower: 'Lower third', ticker: 'News ticker', score: 'Scoreboard', countdown: 'Countdown timer', headline: 'Headline card'
+  lower: 'Lower third', ticker: 'News ticker', score: 'Scoreboard', countdown: 'Countdown timer', headline: 'Headline card', canvas: 'Free design'
 };
 export const STYLES = { mix: 'Mix', dip: 'Dip', wipe: 'Wipe', push: 'Push', slide: 'Slide', vslide: 'V slide', zoom: 'Zoom', fly: 'Fly',
   crosszoom: 'CrossZoom', flyrotate: 'Fly rotate', cube: 'Cube', cubezoom: 'Cube zoom', merge: 'Merge', alphafade: 'Alpha fade', stinger: 'Stinger' };
@@ -20,6 +20,13 @@ export const LAYOUTS = {
   three: { label: 'One big, two small', rects: [[.02, .18, .64, .64], [.68, .18, .3, .3], [.68, .52, .3, .3]] },
   full: { label: 'Stacked full frame', rects: [[0, 0, 1, 1], [0, 0, 1, 1], [0, 0, 1, 1], [0, 0, 1, 1]] }
 };
+LAYOUTS.custom = { label: 'Custom (canvas)', rects: [] };
+export const MAX_LAYERS = 10;
+// where each layer of a scene goes: [x, y, w, h, opacity] as fractions of the frame
+export function sceneRects(inp) {
+  if (inp.layout !== 'custom') return (LAYOUTS[inp.layout] || LAYOUTS.side).rects;
+  return inp.layers.map((_, k) => inp.rects[k] || [0.25, 0.25, 0.5, 0.5, 1]);
+}
 export const BANK = 8;
 
 export const S = {
@@ -71,6 +78,7 @@ export function newInput(type, props = {}) {
     teamA: 'HOME', teamB: 'AWAY', scoreA: 0, scoreB: 0, period: '1ST', colorA: '#e3281f', colorB: '#2563eb',
     headline: 'Headline', sub: 'Supporting line', bg: '', cdLabel: 'Starting soon'
   }, t);
+  inp.title.items = Array.isArray(t.items) ? t.items.slice() : [];
   inp.title.cd = Object.assign({ dur: 300, left: 300, run: false, t0: 0 }, t.cd || {});
   inp.chroma = Object.assign({ on: false, key: '#00b140', sim: 0.38, soft: 0.12, spill: 0.6 }, props.chroma || {});
   inp.cc = Object.assign({ on: false, bright: 0, contrast: 0, sat: 0, hue: 0, temp: 0 }, props.cc || {});
@@ -82,6 +90,7 @@ export function newInput(type, props = {}) {
   inp.audio.gate = Object.assign({ on: false, threshold: -50 }, pa.gate || {});
   inp.list = Object.assign({ items: [], index: 0, loop: true }, props.list || {});
   inp.layers = Array.isArray(props.layers) ? props.layers.slice() : [];
+  inp.rects = Array.isArray(props.rects) ? props.rects.slice() : [];
   inp.ptz = Object.assign({ on: false, host: '', port: 0, proto: 'sony', speed: 0.5, previewPreset: 0 }, props.ptz || {});
   inp.rt = { el: null, stream: null, ownStream: false, url: null, srcNode: null, status: '', guestId: null };
   if (!inp.name) inp.name = defaultName(type);

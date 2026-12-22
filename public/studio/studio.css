@@ -269,3 +269,52 @@ input.fader::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:15px
 .arow input[type=text],.trig select,.trig input{background:#111820;border:1px solid var(--lcd-line);border-radius:3px;color:var(--lcd-ink);min-height:30px;padding:0 6px}
 .trig{display:grid;grid-template-columns:auto auto 1fr auto;gap:6px;align-items:start;margin-bottom:6px}
 .trig input.hidden{display:none}
+
+/* ---------- canvas ---------- */
+.mhb{margin-left:auto;background:rgba(0,0,0,.28);border:0;border-radius:4px;color:#fff;font:600 13px/1 var(--cond);padding:5px 10px;min-height:24px;cursor:pointer}
+.mhb:hover{background:rgba(0,0,0,.5)}
+#canvasDlg{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border-radius:0;background:var(--desk);overflow:hidden}
+#canvasDlg[open]{display:grid;grid-template:"top top top" auto "left main props" minmax(0,1fr) / 230px minmax(0,1fr) 292px}
+.cvtop{grid-area:top;display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;padding:8px 14px;background:var(--chassis-lo);border-bottom:1px solid #000}
+.cvt{font:700 20px/1 var(--cond);color:#EEF1F3;margin-right:4px}
+.cvsp{flex:1}
+.cvair{background:#E3281F;color:#fff;border-radius:4px;padding:6px 10px;font:600 14px/1 var(--cond)}
+.cvleft,.cvprops{overflow:auto;padding:12px;background:var(--chassis-lo);scrollbar-width:thin;scrollbar-color:#59626a transparent}
+.cvleft{grid-area:left;display:flex;flex-direction:column;gap:8px;border-right:1px solid #000}
+.cvprops{grid-area:props;display:flex;flex-direction:column;gap:8px;border-left:1px solid #000}
+.cvprops h3{margin:0 0 2px;font:700 18px/1.2 var(--cond);letter-spacing:.02em;text-transform:none;color:#EEF1F3;overflow-wrap:anywhere}
+.cvprops .sectitle{margin-top:8px}
+.cvprops p{margin:0}
+.cvprops .lbtn{flex:none}
+.cvadd,.cvaddl{display:grid;gap:7px;margin-bottom:6px}
+.cvgrid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.cvmain{grid-area:main;display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0}
+.cvtools{display:flex;gap:5px;flex-wrap:wrap;justify-content:center;padding:8px}
+.cvtools .lbtn:disabled,.cvtop .lbtn:disabled{opacity:.38;cursor:default}
+.cvstage{display:grid;place-items:center;min-height:0;overflow:hidden}
+.cvstage canvas{display:block;touch-action:none;max-width:none}
+#canvasDlg .cvstage canvas:focus-visible{outline:1px solid #59626a;outline-offset:-1px}
+.cvhelp{display:flex;gap:4px 16px;flex-wrap:wrap;justify-content:center;margin:0;padding:6px 12px 10px;max-width:none;font:400 13px/1.3 var(--sans);color:var(--silk)}
+.cvsay{color:var(--amber-hot)} .cvsay:empty{display:none}
+#canvasDlg select,#canvasDlg input[type=text],#canvasDlg input[type=number],#canvasDlg textarea{width:100%;min-width:0;box-sizing:border-box;background:#111820;border:1px solid var(--lcd-line);border-radius:3px;min-height:32px;padding:0 8px;color:var(--lcd-ink);font:500 14px var(--sans)}
+#canvasDlg textarea{padding:6px 8px;resize:vertical}
+#canvasDlg .cvtop select{width:min(330px,42vw)}
+.cvf{display:grid;grid-template-columns:84px minmax(0,1fr);gap:4px 8px;align-items:center;font:500 13.5px/1.15 var(--cond);color:var(--silk-hi)}
+.cvf input[type=range]{width:100%;accent-color:var(--amber)}
+.cvf input[type=color]{width:100%;height:30px;border:1px solid var(--lcd-line);border-radius:3px;background:#111820;padding:2px}
+.cvf input[type=file]{grid-column:2;width:100%;font:500 12px var(--sans);color:var(--silk)}
+.cvrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cvrow .cvf{grid-template-columns:minmax(0,1fr)}
+.cvseg{display:flex;gap:4px} .cvseg .lbtn{flex:1;padding:0 4px}
+.cvlist{display:grid;gap:3px;align-content:start}
+.cvit{display:flex;align-items:stretch;background:#15191c;border:1px solid #262b30;border-radius:4px}
+.cvit.on{border-color:var(--amber);background:#2b2412}
+.cvname{flex:1;min-width:0;display:grid;gap:2px;text-align:left;background:none;border:0;color:var(--lcd-ink);padding:6px 8px;cursor:pointer}
+.cvname b,.cvname small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cvname b{font:600 14px/1.15 var(--cond)} .cvname small{font:400 12px/1.15 var(--sans);color:var(--silk)}
+.cvi{background:none;border:0;color:var(--silk);font:500 12px/1 var(--cond);padding:0 5px;cursor:pointer} .cvi:hover,.cvi[aria-pressed=true]{color:var(--amber-hot)}
+@media (max-width:900px){
+  #canvasDlg{overflow:auto}
+  #canvasDlg[open]{grid-template:"top" auto "main" auto "left" auto "props" auto / minmax(0,1fr)}
+  .cvstage{height:58vw} .cvleft,.cvprops{overflow:visible;border-left:0;border-right:0}
+}

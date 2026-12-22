@@ -5,10 +5,12 @@ import { A, hasAudio, ensureAudio, BUSES } from './audio.js';
 import { activate, teardown, togglePlay, seek, restart, nextItem, listDevices, needsGesture } from './media.js';
 import * as sw from './switcher.js';
 import * as out from './outputs.js';
-import { renderThumb, cdLeft, replayBuffered, vertical } from './render.js';
+import { renderThumb, pipRect, cdLeft, replayBuffered, vertical } from './render.js';
 import { exec, FUNCTIONS } from './commands.js';
 import { NET, kickGuest } from './net.js';
 import { serialize, load, demoProject, listProjects, saveProject, fetchProject, deleteProject } from './project.js';
+import { setupCanvas, openCanvas, canEdit } from './canvas.js';
+import { titleParts, fromTemplate } from './design.js';
 import { buildControls, refreshControls, frameControls } from './controls.js';
 import { ptzPad } from './ptz.js';
 import * as auto from './automation.js';
@@ -20,6 +22,9 @@ const PIC_TYPES = ['camera', 'screen', 'video', 'list', 'image', 'guest', 'netst
 /* ====================================================================== */
 export function buildUI(hooks) {
   H = hooks;
+  setupCanvas({ addInput: hooks.addInput });
+  $('#canvasBtn').addEventListener('click', () => openCanvas(S.pvw));
+  $('#pvwEdit').addEventListener('click', () => openCanvas(S.pvw));
   buildControls($('#panel'), { overlaySettings, transSettings, changed, replayDialog });
   // top bar
   $('#addBtn').addEventListener('click', addDialog);
@@ -77,8 +82,8 @@ function cardHtml(inp) {
   const vid = ['video', 'list', 'audiofile'].includes(inp.type);
   const t = inp.title || {};
   let extra = '';
-  if (inp.type === 'title' && t.template === 'score') extra = `<div class="cextra"><button class="cb" data-a="sa+">${esc(t.teamA).slice(0, 4)} +1</button><button class="cb" data-a="sa-">−1</button><button class="cb" data-a="sb+">${esc(t.teamB).slice(0, 4)} +1</button><button class="cb" data-a="sb-">−1</button><button class="cb" data-a="cd">Clock</button></div>`;
-  if (inp.type === 'title' && t.template === 'countdown') extra = `<div class="cextra"><button class="cb wide" data-a="cd">Start</button><button class="cb" data-a="cdr">Reset</button></div>`;
+  if (inp.type === 'title' && titleParts(t).score) extra = `<div class="cextra"><button class="cb" data-a="sa+">${esc(t.teamA).slice(0, 4)} +1</button><button class="cb" data-a="sa-">−1</button><button class="cb" data-a="sb+">${esc(t.teamB).slice(0, 4)} +1</button><button class="cb" data-a="sb-">−1</button><button class="cb" data-a="cd">Clock</button></div>`;
+  if (inp.type === 'title' && titleParts(t).cd && !titleParts(t).score) extra = `<div class="cextra"><button class="cb wide" data-a="cd">Start</button><button class="cb" data-a="cdr">Reset</button></div>`;
   if (inp.type === 'list') extra = `<div class="cextra"><button class="cb" data-a="prev">Prev</button><button class="cb" data-a="next">Next</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
   return `<div class="chead"><span class="num"></span><span class="cname"></span><button class="cg ctag" data-a="tag" title="Colour label" aria-label="Colour label"><i></i></button><button class="cg" data-a="edit" title="Input settings (or right-click the tile)" aria-label="Input settings">&#9881;</button></div>
     <div class="thumb" title="Click: preview. Double-click: cut to program."><canvas width="192" height="108"></canvas><span class="ttype">${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}</span>
@@ -140,7 +145,7 @@ function refreshFilters() {
 }
 function buildCards() {
   const cards = $('#cards');
-  const sig = S.inputs.map(i => i.id + i.type + (i.ptz && i.ptz.on ? 'P' : '') + (i.go ? 'G' : '') + (i.type === 'title' ? i.title.template + i.title.teamA + i.title.teamB : '')).join('|');
+  const sig = S.inputs.map(i => i.id + i.type + (i.ptz && i.ptz.on ? 'P' : '') + (i.go ? 'G' : '') + (i.type === 'title' ? i.title.template + i.title.teamA + i.title.teamB + (i.title.template === 'canvas' ? JSON.stringify(titleParts(i.title)) : '') : '')).join('|');
   if (sig === cardSig) return;
   cardSig = sig;
   cards.innerHTML = '';
@@ -178,7 +183,7 @@ function refreshCards(tl) {
     const mb = r.btn('mute'); if (mb) mb.className = 'cb' + (inp.audio.mute ? ' red' : '');
     const v = videoEl(inp), pb = r.btn('play');
     if (pb) { pb.innerHTML = v && !v.paused ? '&#10073;&#10073;' : '&#9654;'; pb.className = 'cb' + (v && !v.paused ? ' green' : ''); }
-    if (inp.type === 'title' && inp.title.cd) { const b = r.btn('cd'); if (b) { b.textContent = inp.title.template === 'score' ? (inp.title.cd.run ? 'Stop' : 'Clock') : inp.title.cd.run ? 'Stop' : 'Start'; b.className = 'cb' + (inp.title.template === 'countdown' ? ' wide' : '') + (inp.title.cd.run ? ' green' : ''); } }
+    if (inp.type === 'title' && inp.title.cd) { const b = r.btn('cd'); if (b) { b.textContent = titleParts(inp.title).score ? (inp.title.cd.run ? 'Stop' : 'Clock') : inp.title.cd.run ? 'Stop' : 'Start'; b.className = 'cb' + (inp.title.template === 'countdown' ? ' wide' : '') + (inp.title.cd.run ? ' green' : ''); } }
     if (r.item) r.item.textContent = inp.list.items.length ? `${inp.list.index + 1} / ${inp.list.items.length}` : 'Empty';
   });
 }
@@ -492,7 +497,7 @@ export async function editInput(inp, isNew) {
       break;
     case 'scene': {
       typeHtml = `<label class="lf">Layout <select id="fLayout">${opts(LAYOUTS, inp.layout)}</select></label>
-        ${[0, 1, 2, 3].map(k => `<label class="lf">Layer ${k + 1} <select data-layer="${k}">${inputOpts(inp.layers[k], i => i.id !== inp.id)}</select></label>`).join('')}
+        ${Array.from({ length: Math.max(4, inp.layers.length) }, (_, k) => k).map(k => `<label class="lf">Layer ${k + 1} <select data-layer="${k}">${inputOpts(inp.layers[k], i => i.id !== inp.id)}</select></label>`).join('')}
         <label class="lf">Background <input type="color" id="fBg" value="${esc(inp.bg)}"></label>
         <p class="hint">Layer 1 is at the back. "Stacked full frame" layers inputs on top of each other, for example a camera with a title over it.</p>`;
       break;
@@ -526,6 +531,7 @@ export async function editInput(inp, isNew) {
           <label class="lf">Period <input type="text" data-t="period" maxlength="10"></label></div>
         <div data-tpl="countdown"><label class="lf">Label <input type="text" data-t="cdLabel" maxlength="40"></label></div>
         <div data-tpl="countdown score"><label class="lf">Timer length <input type="text" id="fCdDur" placeholder="mm:ss" value="${fmtTime(T.cd.dur)}"></label><p class="hint" data-tpl="score">On the scoreboard the timer shows in place of the period while it runs.</p></div>
+        <div data-tpl="canvas"><p class="hint">A free design: place text, boxes, pictures, clocks and timers anywhere on the canvas.</p></div>
         <div data-tpl="headline"><label class="lf">Headline <input type="text" data-t="headline" maxlength="60"></label><label class="lf">Subtext <input type="text" data-t="sub" maxlength="90"></label></div>
         <label class="lf">Accent <input type="color" data-t="accent"></label>
         <label class="lchk"><input type="checkbox" id="fBgOn" ${T.bg ? 'checked' : ''}> Solid background (off = transparent, for overlays)</label>
@@ -533,9 +539,9 @@ export async function editInput(inp, isNew) {
       break;
   }
   const pic = PIC_TYPES.includes(t) ? `<div class="sec"><p class="sectitle">Picture</p>
-      <label class="lf">Zoom <input type="range" id="fZoom" min="1" max="4" step="0.01" value="${inp.zoom}"></label>
-      <label class="lf">Pan left / right <input type="range" id="fPanX" min="-1" max="1" step="0.01" value="${inp.panX}"></label>
-      <label class="lf">Pan up / down <input type="range" id="fPanY" min="-1" max="1" step="0.01" value="${inp.panY}"></label>
+      <label class="lf">Zoom <input type="range" id="fZoom" min="0.1" max="5" step="0.01" value="${inp.zoom}"></label>
+      <label class="lf">Pan left / right <input type="range" id="fPanX" min="-1.5" max="1.5" step="0.01" value="${inp.panX}"></label>
+      <label class="lf">Pan up / down <input type="range" id="fPanY" min="-1.5" max="1.5" step="0.01" value="${inp.panY}"></label>
       <div class="cols2"><label class="lf">Crop left <input type="range" data-crop="l" min="0" max="0.45" step="0.005" value="${inp.crop.l}"></label><label class="lf">Crop right <input type="range" data-crop="r" min="0" max="0.45" step="0.005" value="${inp.crop.r}"></label>
       <label class="lf">Crop top <input type="range" data-crop="t" min="0" max="0.45" step="0.005" value="${inp.crop.t}"></label><label class="lf">Crop bottom <input type="range" data-crop="b" min="0" max="0.45" step="0.005" value="${inp.crop.b}"></label></div>
       <div class="cols2"><label class="lf">Rotate <select id="fRot">${[0, 90, 180, 270].map(v => opt(v, v + '°', v === (inp.rot || 0))).join('')}</select></label>
@@ -580,7 +586,7 @@ export async function editInput(inp, isNew) {
     <h2>${isNew ? 'Add' : 'Edit'}: ${esc(TYPES[t])}${isNew ? '' : ' · input ' + inputNum(inp.id)}</h2>
     <div class="lcd">
       <label class="lf">Name <input type="text" id="fName" maxlength="24" value="${esc(inp.name)}"></label>
-      ${typeHtml}${pic}${chroma}${ptzSec}${audio}
+      ${!isNew && canEdit(inp) ? '<div class="lbtns"><button type="button" class="lbtn on" id="fCanvas">Edit on the canvas</button></div>' : ''}${typeHtml}${pic}${chroma}${ptzSec}${audio}
       <div class="sec"><p class="sectitle">GO button and triggers</p>
         <label class="lf">GO actions <textarea id="fGo" rows="3" placeholder="Empty: preview this input, then Auto" spellcheck="false" style="font:400 13px/1.5 var(--mono)">${esc(inp.go || '')}</textarea></label>
         <div id="fTrig"></div>
@@ -598,10 +604,15 @@ export async function editInput(inp, isNew) {
   live('#fName', el => { inp.name = el.value.trim().slice(0, 24) || inp.name; });
   live('#fColor', el => { inp.color = el.value; });
   live('#fBg', el => { inp.bg = el.value; });
-  live('#fLayout', el => { inp.layout = el.value; }, 'change');
+  live('#fLayout', el => {
+    if (el.value === 'custom' && inp.layout !== 'custom') inp.rects = inp.layers.map((_, k) => { const r = LAYOUTS[inp.layout].rects[k]; return r ? [...r, 1] : [0.25, 0.25, 0.5, 0.5, 1]; });
+    inp.layout = el.value;
+  }, 'change');
+  live('#fCanvas', () => { d.close(); openCanvas(inp.id); }, 'click');
   d.querySelectorAll('[data-layer]').forEach(s => s.addEventListener('change', () => {
-    const arr = [0, 1, 2, 3].map(k => d.querySelector(`[data-layer="${k}"]`).value || null);
-    while (arr.length && !arr[arr.length - 1]) arr.pop();
+    const arr = [...d.querySelectorAll('[data-layer]')].map(x => x.value || null);
+    // a custom layout keeps each layer's own place when another one is removed
+    if (inp.layout === 'custom') inp.rects = arr.map((v, k) => (v ? inp.rects[k] || [0.25, 0.25, 0.5, 0.5, 1] : null)).filter(Boolean);
     inp.layers = arr.filter(Boolean); changed();
   }));
   // video options
@@ -625,7 +636,7 @@ export async function editInput(inp, isNew) {
       el.value = T[k] ?? '';
       el.addEventListener('input', () => { T[k] = el.hasAttribute('data-num') ? +el.value || 0 : el.value; changed(); });
     });
-    live('#fTpl', el => { T.template = el.value; showTpl(); }, 'change');
+    live('#fTpl', el => { if (el.value === 'canvas' && !T.items.length) T.items = fromTemplate(T); T.template = el.value; showTpl(); }, 'change');
     live('#fCdDur', el => {
       const m = /^(?:(\d+):)?(\d+)(?::(\d+))?$/.exec(el.value.trim()); if (!m) return;
       const parts = el.value.trim().split(':').map(Number);
@@ -866,8 +877,8 @@ function overlaySettings(i) {
   d.innerHTML = `<h2>Overlay ${i + 1}</h2><div class="lcd">
     <label class="lf">Input <select id="oIn">${inputOpts(o.input, () => true, 'Empty')}</select></label>
     <label class="lf">Layout <select id="oLay">${opt('full', 'Full frame', o.layout === 'full')}${opt('pip', 'Picture in picture', o.layout === 'pip')}</select></label>
-    <div id="oPip"><label class="lf">Position <select id="oPos">${opts({ tl: 'Top left', tr: 'Top right', c: 'Centre', bl: 'Bottom left', br: 'Bottom right' }, o.pos)}</select></label>
-    <label class="lf">Size <input type="range" id="oSize" min="0.12" max="0.7" step="0.01" value="${o.size}"></label>
+    <div id="oPip"><label class="lf">Position <select id="oPos">${opts({ tl: 'Top left', tr: 'Top right', c: 'Centre', bl: 'Bottom left', br: 'Bottom right', free: 'Placed on the canvas' }, o.pos)}</select></label>
+    <label class="lf">Size <input type="range" id="oSize" min="0.05" max="1" step="0.01" value="${o.size}"></label>
     <label class="lchk"><input type="checkbox" id="oBorder" ${o.border ? 'checked' : ''}> White border</label></div>
     <label class="lf">Transition <select id="oTr">${opts(OVL_TRANS, o.trans || 'fade')}</select></label>
     <label class="lf" id="oDurRow">Duration <select id="oDur">${[0.25, 0.5, 0.75, 1, 1.5, 2, 3].map(v => opt(v, v + ' s', v === o.dur)).join('')}</select></label>
@@ -875,7 +886,7 @@ function overlaySettings(i) {
     <label class="lf">Cut point <input type="range" id="oStCut" min="0.1" max="0.9" step="0.05" value="${o.stCut || 0.5}"></label>
     <p class="hint">The stinger plays over everything and the overlay appears (or goes) at the cut point.</p></div>
     <p class="hint">Titles with a transparent background work best as full-frame overlays. Overlay 1 can also be taken in or out with the main transition: press Ovl 1 under Next transition.</p>
-  </div><div class="row-end"><button class="k" id="oClose">Close</button></div>`;
+  </div><div class="row-end"><button class="k sp" id="oCanvas">Place on the canvas</button><button class="k" id="oClose">Close</button></div>`;
   const sync = () => {
     $('#oPip', d).classList.toggle('hidden', o.layout !== 'pip');
     $('#oStRow', d).classList.toggle('hidden', o.trans !== 'stinger');
@@ -886,7 +897,8 @@ function overlaySettings(i) {
   $('#oStCut', d).addEventListener('input', e => { o.stCut = +e.target.value; });
   $('#oIn', d).addEventListener('change', e => { sw.ovlAssign(i, e.target.value || null); });
   $('#oLay', d).addEventListener('change', e => { o.layout = e.target.value; sync(); changed(); });
-  $('#oPos', d).addEventListener('change', e => { o.pos = e.target.value; changed(); });
+  $('#oPos', d).addEventListener('change', e => { if (e.target.value === 'free' && o.pos !== 'free') { const r = pipRect(o, 1, 9 / 16); o.x = r.x; o.y = r.y / (9 / 16); } o.pos = e.target.value; changed(); });
+  $('#oCanvas', d).addEventListener('click', () => { d.close(); openCanvas('ovl'); });
   $('#oSize', d).addEventListener('input', e => { o.size = +e.target.value; changed(); });
   $('#oBorder', d).addEventListener('change', e => { o.border = e.target.checked; changed(); });
   $('#oDur', d).addEventListener('change', e => { o.dur = +e.target.value; changed(); });
@@ -1210,6 +1222,7 @@ function helpDialog() {
     <tr><td><kbd>B</kbd></td><td>Fade to black</td></tr>
     <tr><td><kbd>R</kbd></td><td>Start or stop recording</td></tr>
     <tr><td><kbd>M</kbd> / <kbd>P</kbd> / <kbd>L</kbd></td><td>Replay: mark last clip / play 100% / back to live</td></tr>
+    <tr><td><kbd>C</kbd></td><td>Open the canvas to edit titles, scenes, framing and overlays</td></tr>
     <tr><td><kbd>F</kbd> / <kbd>X</kbd></td><td>Full-screen program / external output window</td></tr>
     <tr><td><kbd>A</kbd></td><td>Add input</td></tr>
   </table>

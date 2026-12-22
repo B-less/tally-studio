@@ -6,7 +6,7 @@ import { bus, changed, toast } from './util.js';
 import { cdLeft } from './render.js';
 
 const KEEP = ['id', 'name', 'type', 'tag', 'color', 'src', 'srcName', 'url', 'ptz', 'go', 'triggers', 'loop', 'autoplay', 'restart', 'device', 'micDevice', 'withMic',
-  'layout', 'layers', 'bg', 'list', 'zoom', 'panX', 'panY', 'rot', 'flipH', 'flipV', 'cc', 'crop', 'chroma', 'audio', 'title'];
+  'layout', 'layers', 'rects', 'bg', 'list', 'zoom', 'panX', 'panY', 'rot', 'flipH', 'flipV', 'cc', 'crop', 'chroma', 'audio', 'title'];
 let resolutionHook = () => { };
 export function onResolution(f) { resolutionHook = f; }
 
@@ -16,7 +16,7 @@ export function serialize() {
     settings: {
       W: S.W, H: S.H, fps: S.fps, style: S.style, wipe: S.wipe, dip: S.dip, rate: S.rate,
       stinger: S.stinger, stingerCut: S.stingerCut, quick: S.quick, ftbAudio: S.ftbAudio, masterDb: S.masterDb,
-      ovl: S.ovl.map(o => ({ input: o.input, layout: o.layout, pos: o.pos, size: o.size, dur: o.dur, border: o.border, trans: o.trans, stinger: o.stinger, stCut: o.stCut })),
+      ovl: S.ovl.map(o => ({ input: o.input, layout: o.layout, pos: o.pos, x: o.x, y: o.y, size: o.size, dur: o.dur, border: o.border, trans: o.trans, stinger: o.stinger, stCut: o.stCut })),
       replay: { sec: S.replay.sec, source: S.replay.source, sources: S.replay.sources, quad: S.replay.quad, autoTake: S.replay.autoTake, autoReturn: S.replay.autoReturn, speed: S.replay.speed },
       scripts: S.scripts, shortcuts: S.shortcuts, midiOn: S.midiOn,
       recMode: S.rec.mode, recVideo: S.rec.video, recAudio: S.rec.audio, mc: { inputs: S.mc.inputs, withRecord: S.mc.withRecord }, bank: S.bank, buses: S.buses, listen: S.listen

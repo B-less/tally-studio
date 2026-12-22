@@ -1,4 +1,5 @@
 // Link to the server: remote commands, state publishing, thumbnails, levels, tally, remote guests (WebRTC).
+import { titleParts } from './design.js';
 import { connect } from '/shared/link.js';
 import { runningNames } from './automation.js';
 import { S, getInput, inputNum, tally, newInput, videoEl } from './state.js';
@@ -67,7 +68,7 @@ export function snapshotState() {
         const T = i.title;
         o.title = { template: T.template, name: T.name, title: T.title, text: T.text, label: T.label, headline: T.headline, sub: T.sub,
           teamA: T.teamA, teamB: T.teamB, scoreA: T.scoreA, scoreB: T.scoreB, period: T.period, cdLabel: T.cdLabel,
-          cd: { dur: T.cd.dur, run: T.cd.run, left: Math.ceil(cdLeft(T)) } };
+          ...(T.template === 'canvas' ? { parts: titleParts(T) } : {}), cd: { dur: T.cd.dur, run: T.cd.run, left: Math.ceil(cdLeft(T)) } };
       }
       if (i.type === 'guest') o.guest = !!i.rt.guestId;
       return o;

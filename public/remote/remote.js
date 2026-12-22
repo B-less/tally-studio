@@ -245,16 +245,16 @@ function render() {
   // titles
   if (tab === 'titles') {
     const titles = st.inputs.filter(i => i.title);
-    const ts = titles.map(i => i.n + i.title.template + i.name).join('|');
+    const ts = titles.map(i => i.n + i.title.template + i.name + (i.title.parts ? JSON.stringify(i.title.parts) : '')).join('|');
     if (ts !== tSig) {
       tSig = ts;
       $('#tList').innerHTML = titles.length ? titles.map(i => {
         const T = i.title;
-        const fields = (FIELDS[T.template] || []).map(([f, l]) => `<label class="lf">${l} ${f === 'text' ? `<textarea data-f="${f}"></textarea>` : `<input type="text" data-f="${f}">`}</label>`).join('');
-        const score = T.template === 'score' ? `<div class="score"><div><b data-r="teamA"></b><span class="big2" data-r="scoreA"></span><div class="keys c2"><button class="k" data-a="sa+">+1</button><button class="k" data-a="sa-">−1</button></div></div>
+        const fields = ((T.parts && T.parts.fields) || FIELDS[T.template] || []).map(([f, l]) => `<label class="lf">${l} ${f === 'text' ? `<textarea data-f="${f}"></textarea>` : `<input type="text" data-f="${f}">`}</label>`).join('');
+        const score = T.template === 'score' || (T.parts && T.parts.score) ? `<div class="score"><div><b data-r="teamA"></b><span class="big2" data-r="scoreA"></span><div class="keys c2"><button class="k" data-a="sa+">+1</button><button class="k" data-a="sa-">−1</button></div></div>
           <div><b data-r="teamB"></b><span class="big2" data-r="scoreB"></span><div class="keys c2"><button class="k" data-a="sb+">+1</button><button class="k" data-a="sb-">−1</button></div></div></div>` : '';
-        const cd = T.template === 'countdown' || T.template === 'score' ? `<div class="big2" data-r="cd"></div><div class="keys c3"><button class="k" data-a="cd">Start</button><button class="k" data-a="cdr">Reset</button>${T.template === 'score' ? '<button class="k" data-a="sreset">Reset score</button>' : '<span></span>'}</div>` : '';
-        return `<div class="tcard" data-n="${i.n}"><h3>${i.n}. ${esc(i.name)} <small>${esc(T.template)}</small></h3>${score}${cd}
+        const cd = T.template === 'countdown' || T.template === 'score' || (T.parts && T.parts.cd) ? `<div class="big2" data-r="cd"></div><div class="keys c3"><button class="k" data-a="cd">Start</button><button class="k" data-a="cdr">Reset</button>${T.template === 'score' ? '<button class="k" data-a="sreset">Reset score</button>' : '<span></span>'}</div>` : '';
+        return `<div class="tcard" data-n="${i.n}"><h3>${i.n}. ${esc(i.name)} <small>${esc(T.template === 'canvas' ? 'free design' : T.template)}</small></h3>${score}${cd}
           ${fields ? `<div class="lcd">${fields}</div><div class="keys c2"><button class="k green" data-a="update">Update text</button><button class="k" data-a="pvw">Preview</button></div>` : ''}
           <div class="keys c4">${[1, 2, 3, 4].map(c => `<button class="k" data-a="ovl${c}">Ovl ${c}</button>`).join('')}</div></div>`;
       }).join('') : '<div class="tcard"><p class="hint">No title inputs. Add one in the studio with Add input, Title.</p></div>';

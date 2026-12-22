@@ -1,7 +1,8 @@
 // Compositing: sources, titles, scenes, chroma key, transitions, overlays, replay buffer.
-import { S, getInput, LAYOUTS, TYPES, videoEl } from './state.js';
+import { S, getInput, sceneRects, TYPES, videoEl } from './state.js';
 import { mk, clamp, pad, hexToRgb } from './util.js';
 import { level } from './audio.js';
+import { drawDesign } from './design.js';
 
 const COND = '"Barlow Condensed","Arial Narrow",sans-serif';
 const SANS = '"Barlow",system-ui,sans-serif';
@@ -123,6 +124,7 @@ function drawTitle(ctx, inp, x, y, w, h, t) {
   if (T.bg) { ctx.fillStyle = T.bg; ctx.fillRect(0, 0, w, h); }
   ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'start';
   switch (T.template) {
+    case 'canvas': drawDesign(ctx, T, w, h, t); break;
     case 'lower': {
       const lx = 72 * s, ly = h - 200 * s;
       ctx.font = `600 ${46 * s}px ${COND}`; const nw = ctx.measureText(T.name).width;
@@ -206,11 +208,14 @@ function drawTitle(ctx, inp, x, y, w, h, t) {
 /* ---------- scenes (multi-layer) ---------- */
 function drawSceneInput(ctx, inp, x, y, w, h, t, depth) {
   ctx.fillStyle = inp.bg || '#000'; ctx.fillRect(x, y, w, h);
-  const rects = (LAYOUTS[inp.layout] || LAYOUTS.side).rects;
+  const rects = sceneRects(inp);
   inp.layers.forEach((id, k) => {
     const r = rects[k]; if (!r || id === inp.id) return;
     const li = getInput(id); if (!li) return;
+    const o = r[4] == null ? 1 : r[4];
+    if (o < 1) { ctx.save(); ctx.globalAlpha *= o; }
     drawSource(ctx, li, x + r[0] * w, y + r[1] * h, r[2] * w, r[3] * h, t, depth + 1);
+    if (o < 1) ctx.restore();
   });
 }
 
@@ -524,14 +529,15 @@ function combine(c, p, tr, t) {
       c.drawImage(A, 0, 0); c.globalAlpha = p; c.drawImage(B, 0, 0); c.globalAlpha = 1;
   }
 }
-function pipRect(o, w, h) {
+export function pipRect(o, w, h) {
   const pw = w * o.size, ph = pw * 9 / 16, m = w * 0.04;
+  if (o.pos === 'free') return { x: (o.x || 0) * w, y: (o.y || 0) * h, w: pw, h: ph };
   let x = o.pos.includes('l') ? m : w - m - pw;
   let y = o.pos.includes('t') ? m : h - m - ph;
   if (o.pos === 'c') { x = (w - pw) / 2; y = (h - ph) / 2; }
   return { x, y, w: pw, h: ph };
 }
-function drawOverlay(ctx, i, a, w, h, t) {
+export function drawOverlay(ctx, i, a, w, h, t) {
   const o = S.ovl[i], inp = getInput(o.input);
   if (!inp || a <= 0.002) return;
   ctx.save();

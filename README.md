@@ -5,7 +5,7 @@ A live production studio that runs on this computer, with a phone/tablet control
 The hardware-style **Tally Switcher** is a separate app (in the `TallySwitcher` folder next to this one). It finds this studio over Wi-Fi and controls it. See its README.
 
 ## Start
-Install with `TallyStudio-Setup-1.2.0.exe`, or run `TallyStudio-Portable-1.2.0.exe` without installing. Then open **Tally Studio** from the Start menu or the desktop. It is a normal Windows app: one window with the studio, menus, and its own windows for External output, multiview and the vertical output. Closing the window stops the studio (it asks first if you are recording or streaming).
+Install with `TallyStudio-Setup-1.3.0.exe`, or run `TallyStudio-Portable-1.3.0.exe` without installing. Then open **Tally Studio** from the Start menu or the desktop. It is a normal Windows app: one window with the studio, menus, and its own windows for External output, multiview and the vertical output. Closing the window stops the studio (it asks first if you are recording or streaming).
 
 - **Your files:** settings (`config.json`), media, recordings and projects are kept in `C:\Users\<you>\Tally Studio`. **File** opens each folder.
 - **Phones and tablets:** **Connect > Phones, Tablets and Switchers** shows the addresses. If Windows Firewall would block phones (it does when your Wi-Fi is set to Public), Tally Studio offers to allow them when it starts; you can also use **Connect > Allow Phones Through Windows Firewall**. The rule is for Tally Studio's ports (8088 and 8443), only from your own network, so it keeps working for the portable app, which runs from a new folder every time.
@@ -31,6 +31,15 @@ FFmpeg must be installed for streaming, MP4 recording and network inputs (set it
 - **Top:** Preview (green) and Program (red), with Cut, Auto, the T-bar, the transition and its length, four quick transitions and fade to black between them.
 - **Middle:** the inputs, each with its own overlay buttons 1-8, Cut, GO and playback, beside the audio mixer. Filter by Live, Media, Graphics or Audio, and set the tile size. Give an input a colour label with the dot on its tile, then click that colour above the tiles to show only those. Tiles with sound have a level meter.
 - **Bottom:** Add input; the Transitions, Overlays and Replay drawers; the Mixer button (show or hide); record, MultiCorder, stream, external output, full screen, snapshot and scopes. The line underneath shows frame rate, render time, output size, computer CPU and free disk space.
+
+## The canvas
+Press **C**, click **Canvas** at the top, or click **Edit** above Preview. Choose what to edit in the list at the top left:
+- **Titles:** click any piece to move, resize, turn, recolour or retype it. Add text, boxes, circles, images, clocks, timers and tickers. A ready-made title becomes a free design at the first edit. Text linked to a field (name, score, timer) still updates from the controller and the API.
+- **Scenes:** drag and resize up to 10 layers.
+- **Cameras, videos, images:** drag to frame, corners to zoom, blue side handles to crop.
+- **Overlays on Program:** place and size each overlay set to Placed.
+
+Changes are live, so a red label warns you when the thing you are editing is on air. Ctrl+Z undoes, Ctrl+Y redoes, arrow keys nudge.
 
 ## Features
 - **Inputs:** camera, screen share, video, playlist, image, audio file, titles (lower third, ticker, scoreboard, countdown, headline), multi-layer scenes, colour, bars, clock, mic, remote guest, instant replay, and **network streams** (SRT, RTSP, RTMP, HLS, UDP, pulled through FFmpeg).

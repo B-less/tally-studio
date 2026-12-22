@@ -21,6 +21,7 @@
       <button class="mb" id="saveBtn" title="Save this project (Ctrl+S)">Save</button>
       <i class="msep" aria-hidden="true"></i>
       <button class="mb" id="settingsBtn">Settings</button>
+      <button class="mb" id="canvasBtn" title="Edit titles, scenes, framing and overlays on the picture (C)">Canvas</button>
       <button class="mb" id="autoBtn" title="Scripts, shortcuts and MIDI">Automate</button>
       <button class="mb" id="connectBtn" title="Controller, tally, guest and API links">Connect</button>
       <button class="mb" id="helpBtn" title="Shortcuts and help (?)">Help</button>
@@ -36,7 +37,7 @@
 
   <section class="monitors" aria-label="Preview and program">
     <div class="mon pvwmon">
-      <div class="mhead"><b>Preview</b><span class="mname" id="pvwName"></span></div>
+      <div class="mhead"><b>Preview</b><span class="mname" id="pvwName"></span><button class="mhb" id="pvwEdit" title="Edit this input on the canvas">Edit</button></div>
       <div class="screen" id="pvwScreen" title="Double-click to run the transition"><canvas id="pvw" width="640" height="360"></canvas></div>
     </div>
     <div class="mid" id="mid" aria-label="Transitions">
