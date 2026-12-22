@@ -25,7 +25,9 @@ The studio runs on the PC. Phones and tablets control it over Wi-Fi with **Tally
 ## Building on GitHub
 `.github/workflows/build.yml` builds the Tally Studio installer, the portable app and `TallyRemote.apk` on every push. Download them from the run's **Artifacts**; push a tag like `v1.0` to attach them to a GitHub Release. To build the APK here instead: `cd android` then `gradlew assembleRelease` (needs Java 17+ and the Android SDK).
 
-FFmpeg must be installed for streaming, MP4 recording and network inputs (set its path in `config.json` if it isn't on PATH).
+**FFmpeg comes with the Windows app** (installer and portable), so there is nothing else to install. It does the streaming, MP4 recording and network inputs. The build copies FFmpeg 9.0.2 from this PC if it is the exact same file, and otherwise downloads it from GitHub and checks its checksum (`get-ffmpeg.js`). To use another FFmpeg, put its full path in `config.json` as `"ffmpeg"`. Running `node server.js` or the console .exe without `vendor/ffmpeg` uses the FFmpeg on PATH.
+
+FFmpeg is a separate program under the GNU GPL v3. Its licence and source link are installed next to it in `resources\ffmpeg`; keep them there if you share the app.
 
 ## The studio window
 - **Top:** Preview (green) and Program (red), with Cut, Auto, the T-bar, the transition and its length, four quick transitions and fade to black between them.
@@ -63,7 +65,7 @@ Add input, then Network stream, and type the address:
 - `rtsp://user:pass@192.168.1.60:554/stream1` for IP and PTZ cameras.
 - `rtmp://…`, `https://…/live.m3u8`, `udp://0.0.0.0:5000` also work.
 
-FFmpeg decodes each stream, so it needs FFmpeg installed and adds about a second of delay.
+FFmpeg decodes each stream, which adds about a second of delay.
 
 ## Scripts and shortcuts
 Open **Automate**. A script line is a function name and its values, the same as the HTTP API:

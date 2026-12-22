@@ -33,6 +33,13 @@
       "README.md",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "vendor/ffmpeg",
+        "to": "ffmpeg"
+      }
+    ],
+    "beforePack": "./get-ffmpeg.js",
     "asar": false,
     "win": {
       "target": [

@@ -51,6 +51,7 @@ jobs:
           cache: npm
       - name: Install build tools
         run: npm ci
+      # get-ffmpeg.js runs first: it downloads the pinned FFmpeg, checks its checksum and packs it into the app
       - name: Build the installer and portable app
         run: npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v7

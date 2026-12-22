@@ -71,12 +71,17 @@ function stamp() { const d = new Date(); return `${d.getFullYear()}${pad(d.getMo
 const clampInt = (v, a, b, d) => { v = parseInt(v, 10); return Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d; };
 
 /* ---------------- FFmpeg ---------------- */
+// The desktop app brings its own FFmpeg. A path set in config.json comes first, then the bundled one, then PATH.
 const FF = (() => {
-  try {
-    const r = spawnSync(cfg.ffmpeg, ['-hide_banner', '-version'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
-    if (r.status === 0) return { ok: true, version: (r.stdout.split('\n')[0] || '').trim() };
-  } catch { /* not installed */ }
-  return { ok: false, version: '' };
+  const own = cfg.ffmpeg && cfg.ffmpeg !== 'ffmpeg' ? cfg.ffmpeg : '';
+  const bundled = [process.resourcesPath && path.join(process.resourcesPath, 'ffmpeg', 'ffmpeg.exe'), path.join(ROOT, 'vendor', 'ffmpeg', 'ffmpeg.exe')].filter(f => f && fs.existsSync(f));
+  for (const bin of [own, ...bundled, 'ffmpeg'].filter(Boolean)) {
+    try {
+      const r = spawnSync(bin, ['-hide_banner', '-version'], { encoding: 'utf8', timeout: 20000, windowsHide: true });
+      if (r.status === 0) return { ok: true, bin, bundled: bundled.includes(bin), version: (r.stdout.split('\n')[0] || '').trim() };
+    } catch { /* try the next one */ }
+  }
+  return { ok: false, bin: 'ffmpeg', bundled: false, version: '' };
 })();
 
 /* ---------------- HTTPS certificate (needed for guest cameras on other devices) ---------------- */
@@ -384,7 +389,7 @@ function startStream(o) {
   // and the platform sees one short break instead of two connections on the same stream key.
   const old = outs.stream;
   if (old && !o.restart) retireStream(old);
-  if (!FF.ok) return outStatus('stream', 'error', 'FFmpeg was not found. Install FFmpeg, or put its full path in config.json as "ffmpeg".');
+  if (!FF.ok) return outStatus('stream', 'error', 'FFmpeg was not found. Reinstall Tally Studio, install FFmpeg, or put its full path in config.json as "ffmpeg".');
   const dests = (Array.isArray(o.dests) ? o.dests : []).map(d => String((d && d.url) || '').trim())
     .filter(u => /^(rtmps?|srt|udp|rtp):\/\//i.test(u));
   if (!dests.length) return outStatus('stream', 'error', 'Add at least one destination that starts with rtmp://, rtmps:// or srt://');
@@ -423,7 +428,7 @@ function startStream(o) {
 function spawnStream(s, args, redact) {
   if (outs.stream !== s) return;
   let proc;
-  try { proc = spawn(cfg.ffmpeg, args, { windowsHide: true }); }
+  try { proc = spawn(FF.bin, args, { windowsHide: true }); }
   catch (e) { outs.stream = null; return outStatus('stream', 'error', 'FFmpeg could not start: ' + e.message); }
   s.proc = proc; s.tSpawn = Date.now();
   proc.stdin.on('error', () => { });
@@ -504,7 +509,7 @@ function stopRecord() {
     outStatus('record', 'saving', 'Finishing the file');
     const out = path.join(DIRS.rec, r.base + '.mp4');
     const tmpOut = path.join(DIRS.rec, r.base + '.tmp.mp4');
-    const p = spawn(cfg.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-fflags', '+genpts', '-i', r.file,
+    const p = spawn(FF.bin, ['-hide_banner', '-loglevel', 'error', '-y', '-fflags', '+genpts', '-i', r.file,
       '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmpOut], { windowsHide: true });
     p.on('error', () => { });
     p.on('exit', code => {
@@ -551,7 +556,7 @@ function finishFile(r) {
     if (r.audioOnly) args.push('-vn', '-c:a', 'aac', '-b:a', '192k', tmp);
     else if (r.ext === 'mp4') args.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmp);
     else args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmp);
-    const p = spawn(cfg.ffmpeg, args, { windowsHide: true });
+    const p = spawn(FF.bin, args, { windowsHide: true });
     p.on('error', () => { });
     p.on('exit', code => {
       if (code === 0) { try { fs.renameSync(tmp, out); fs.unlinkSync(r.file); } catch { } return done(path.basename(out)); }
@@ -588,7 +593,7 @@ function netIn(req, res, q) {
     '-vf', "scale='min(1920,iw)':-2", '-c:a', 'libopus', '-b:a', '128k', '-ar', '48000', '-ac', '2',
     '-f', 'webm', '-live', '1', '-cluster_time_limit', '400', 'pipe:1');
   let proc;
-  try { proc = spawn(cfg.ffmpeg, args, { windowsHide: true }); }
+  try { proc = spawn(FF.bin, args, { windowsHide: true }); }
   catch (e) { return send(res, 500, 'FFmpeg could not start: ' + e.message); }
   const st = { proc, err: '' };
   netins.set(id, st);
@@ -834,7 +839,7 @@ if (!EMBED) {
 function addresses() {
   const ips = lanIps();
   return {
-    port: cfg.port, httpsPort: httpsUp ? cfg.httpsPort : 0, ips, pin: !!cfg.pin, ffmpeg: FF.ok ? FF.version : '',
+    port: cfg.port, httpsPort: httpsUp ? cfg.httpsPort : 0, ips, pin: !!cfg.pin, ffmpeg: FF.ok ? FF.version : '', ffmpegPath: FF.ok ? FF.bin : '', ffmpegBundled: FF.bundled,
     studio: `http://localhost:${cfg.port}/studio/`,
     remote: ips.map(ip => `http://${ip}:${cfg.port}/remote/`),
     switcher: ips.map(ip => `${ip}:${cfg.port}`),

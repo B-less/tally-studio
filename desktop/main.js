@@ -275,8 +275,8 @@ function ffmpegNotice() {
   try { fs.writeFileSync(flag, new Date().toISOString()); } catch { }
   return dialog.showMessageBox(win, {
     type: 'info', title: 'FFmpeg not found', noLink: true, buttons: ['OK', 'How to install'], defaultId: 0, cancelId: 0,
-    message: 'Streaming and MP4 recording need FFmpeg.',
-    detail: 'Everything else works. Recordings are saved as WebM until FFmpeg is installed. To install it, open PowerShell and run:\n\nwinget install Gyan.FFmpeg\n\nthen restart Tally Studio. You can also put the full path to ffmpeg.exe in config.json as "ffmpeg".'
+    message: 'FFmpeg, which comes with Tally Studio, is missing or could not start.',
+    detail: 'Streaming, MP4 recording and network inputs need it; everything else works. Your antivirus may have removed it. Install Tally Studio again to put it back. You can also put the full path to ffmpeg.exe in config.json as "ffmpeg".'
   }).then(r => { if (r.response === 1) shell.openExternal('https://ffmpeg.org/download.html'); });
 }
 
@@ -284,7 +284,7 @@ function about() {
   dialog.showMessageBox(win, {
     type: 'info', title: 'About Tally Studio', noLink: true,
     message: `Tally Studio ${app.getVersion()}`,
-    detail: `Live production studio.\n\nData folder: ${DATA}\nFFmpeg: ${info && info.ffmpeg ? info.ffmpeg : 'not found'}\nElectron ${process.versions.electron}, Chromium ${process.versions.chrome}`
+    detail: `Live production studio.\n\nData folder: ${DATA}\nFFmpeg: ${info && info.ffmpeg ? info.ffmpeg + (info.ffmpegBundled ? '\nFFmpeg comes with this app. It is a separate program under the GNU GPL v3; its licence and source link are in the app folder, resources\\ffmpeg.' : '') : 'not found'}\nElectron ${process.versions.electron}, Chromium ${process.versions.chrome}`
   });
 }
 
