@@ -66,9 +66,19 @@ function sizedTracks(video, size) {
   return { cv, tracks: cv.captureStream(S.fps).getVideoTracks() };
 }
 export function frameRecord() { for (const s of REC.segs) if (s.cv) s.cv._x.drawImage(s.cv._src(), 0, 0, s.cv.width, s.cv.height); }
+const REC_TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,opus', 'video/mp4', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+// The first use of the video encoder after the app opens drops most frames for a few seconds while it loads.
+// Run it once on the same picture and sound a recording uses and throw the result away, so the first real recording is smooth from the start.
+export function warmEncoder() {
+  if (REC.on || typeof MediaRecorder === 'undefined' || !['off', 'error', undefined].includes(S.stream.state)) return;
+  try {
+    const au = busStream('M'), mr = new MediaRecorder(new MediaStream([...videoTracks('pgm'), ...(au ? au.getAudioTracks() : [])]), { mimeType: pick(REC_TYPES), videoBitsPerSecond: recMbps(S.rec.opts) * 1e6, videoKeyFrameIntervalDuration: 2000 });
+    mr.start(1000); setTimeout(() => { if (mr.state !== 'inactive') mr.stop(); }, 5000);
+  } catch (e) { }
+}
 function openSeg(second) {
   const o = S.rec.opts, q = second ? o.second : o, server = REC.server;
-  const mime = pick(['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,opus', 'video/mp4', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']);
+  const mime = pick(REC_TYPES);
   const v = sizedTracks(second ? q.video : S.rec.video || 'pgm', +q.size || 0), au = busStream((second ? q.audio : S.rec.audio) || 'M');
   const mr = new MediaRecorder(new MediaStream([...v.tracks, ...(au ? au.getAudioTracks() : [])]), { mimeType: mime, videoBitsPerSecond: recMbps(q) * 1e6, audioBitsPerSecond: (o.abit || 192) * 1000, videoKeyFrameIntervalDuration: 2000 });
   const type = mr.mimeType || mime, ext = type.includes('mp4') ? 'mp4' : 'webm', ch = REC.ch; REC.ch = REC.ch >= 72 ? 41 : REC.ch + 1;

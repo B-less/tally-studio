@@ -7,7 +7,7 @@ import { updateGains, updateLevels, ensureAudio, dropMinus } from './audio.js';
 import { activate, teardown, onGesture } from './media.js';
 import { buildUI, refreshUI, frameUI, renderThumbs, updateMeters, addDialog } from './ui.js';
 import { startNet, onAddInput, kickGuest } from './net.js';
-import { toggleRecord, openExternal, programStream, resetProgramStream, frameMulti, frameRecord, videoTracks } from './outputs.js';
+import { toggleRecord, openExternal, programStream, resetProgramStream, frameMulti, frameRecord, videoTracks, warmEncoder } from './outputs.js';
 import { load, demoProject, fetchProject, startAutosave, onResolution } from './project.js';
 import { exec } from './commands.js';
 import { openScopes, toggleScopes } from './scopes.js';
@@ -166,4 +166,7 @@ timer.onmessage = tick;
   if (S.midiOn) enableMidi();
   timer.postMessage(1000 / S.fps);
   changed();
+  // a browser only allows sound after a click, so there it waits for the first one
+  if (/Electron/.test(navigator.userAgent)) setTimeout(warmEncoder, 2000);
+  else addEventListener('pointerdown', () => setTimeout(warmEncoder, 1000), { once: true });
 })();
