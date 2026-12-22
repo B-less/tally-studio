@@ -3,6 +3,9 @@ import { S, getInput, sceneRects, TYPES, videoEl } from './state.js';
 import { mk, clamp, pad, hexToRgb } from './util.js';
 import { level } from './audio.js';
 import { drawDesign } from './design.js';
+import { drawPhotos } from './photos.js';
+import { delayFrame } from './delay.js';
+import { drawStrokes } from './telestrator.js';
 
 const COND = '"Barlow Condensed","Arial Narrow",sans-serif';
 const SANS = '"Barlow",system-ui,sans-serif';
@@ -409,6 +412,12 @@ export function drawSource(ctx, inp, x, y, w, h, t, depth = 0, raw = false) {
       else placeholder(ctx, inp, x, y, w, h);
       return;
     }
+    case 'photos': if (!drawPhotos(ctx, inp, x, y, w, h, drawMedia)) placeholder(ctx, inp, x, y, w, h); return;
+    case 'delay': {
+      const f = delayFrame(inp);
+      if (f) drawMedia(ctx, f, f.displayWidth, f.displayHeight, x, y, w, h, 'contain', inp); else placeholder(ctx, inp, x, y, w, h);
+      return;
+    }
     case 'color': ctx.fillStyle = inp.color; ctx.fillRect(x, y, w, h); return;
     case 'bars': ctx.drawImage(BARS, x, y, w, h); return;
     case 'clock': drawClock(ctx, inp, x, y, w, h, t); return;
@@ -577,6 +586,7 @@ export function renderProgram(t) {
   } else drawBase(c, S.pgm, kA, W, H, t);
   for (let i = 1; i < S.ovl.length; i++) drawOverlay(c, i, S.ovl[i].alpha, W, H, t);
   drawStingers(c, W, H, t);
+  drawStrokes(c, W, H);
   if (S.ftb.alpha > 0.002) { c.globalAlpha = S.ftb.alpha; c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
 }
 // vertical 9:16 output: a centre crop of program that can be moved left or right

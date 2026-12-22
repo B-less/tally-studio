@@ -7,13 +7,16 @@ import { updateGains, updateLevels, ensureAudio, dropMinus } from './audio.js';
 import { activate, teardown, onGesture } from './media.js';
 import { buildUI, refreshUI, frameUI, renderThumbs, updateMeters, addDialog } from './ui.js';
 import { startNet, onAddInput, kickGuest } from './net.js';
-import { toggleRecord, openExternal, programStream, resetProgramStream, frameMulti, videoTracks } from './outputs.js';
+import { toggleRecord, openExternal, programStream, resetProgramStream, frameMulti, frameRecord, videoTracks } from './outputs.js';
 import { load, demoProject, fetchProject, startAutosave, onResolution } from './project.js';
 import { exec } from './commands.js';
 import { openScopes, toggleScopes } from './scopes.js';
 import { renderMultiview, multiviewStream } from './multiview.js';
 import { bindExec, checkTriggers, shortcutForKey, runShortcut, learnKey, enableMidi } from './automation.js';
 import { vertical } from './render.js';
+import { photosTick } from './photos.js';
+import { delayTick } from './delay.js';
+import { drawMode } from './telestrator.js';
 
 /* ---------- inputs ---------- */
 async function addInput(inp, { activated = false } = {}) {
@@ -111,6 +114,7 @@ document.addEventListener('keydown', e => {
     case 'x': openExternal(); break;
     case 'a': addDialog(); break;
     case 'c': $('#canvasBtn').click(); break;
+    case 'd': drawMode(); break;
     case '?': $('#helpBtn').click(); break;
     default: return;
   }
@@ -127,10 +131,12 @@ function tick() {
     R.frame++;
     step(now);
     const t = Date.now();
+    photosTick();
     renderProgram(t);
+    delayTick(t);
     renderVertical();
     replayCapture(t);
-    frameMulti(t);
+    frameMulti(t); frameRecord();
     renderMultiview(t);
     if (R.frame % 2 === 0) checkTriggers();
     renderPreview(t);

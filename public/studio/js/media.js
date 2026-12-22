@@ -2,6 +2,8 @@
 import { S, getInput, videoEl } from './state.js';
 import { A, ensureAudio, attach, detach, audioReady } from './audio.js';
 import { changed, friendly, toast } from './util.js';
+import { photosGo, photosNext } from './photos.js';
+import { delayOff } from './delay.js';
 
 const pendingPlays = new Set();
 export function safePlay(v) {
@@ -18,6 +20,7 @@ export function onGesture() {
 
 export function teardown(inp) {
   const rt = inp.rt;
+  if (inp.type === 'delay') delayOff(inp);
   if (rt.stream && rt.ownStream) rt.stream.getTracks().forEach(t => t.stop());
   const v = videoEl(inp);
   if (v) { try { v.pause(); v.srcObject = null; v.removeAttribute('src'); v.load(); } catch (e) { } pendingPlays.delete(v); }
@@ -48,7 +51,8 @@ export function setStream(inp, stream, own) {
 
 async function openCamera(inp) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Cameras need the studio to be opened at http://localhost.');
-  const video = { width: { ideal: S.W }, height: { ideal: S.H }, frameRate: { ideal: S.fps } };
+  const [cw, ch] = String(inp.camRes || '').split('x').map(Number);
+  const video = { width: { ideal: cw || S.W }, height: { ideal: ch || S.H }, frameRate: { ideal: inp.camFps || S.fps } };
   const audio = inp.withMic ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false;
   if (inp.device) video.deviceId = { exact: inp.device };
   if (audio && inp.micDevice) audio.deviceId = { exact: inp.micDevice };
@@ -193,19 +197,20 @@ export async function activate(inp, { gesture = false } = {}) {
 }
 
 /* playback */
-export function play(inp) { const v = videoEl(inp); if (v && inp.type !== 'camera' && inp.type !== 'screen' && inp.type !== 'guest') safePlay(v); }
-export function pause(inp) { const v = videoEl(inp); if (v && ['video', 'list', 'audiofile'].includes(inp.type)) v.pause(); }
-export function togglePlay(inp) { const v = videoEl(inp); if (!v) return; v.paused ? play(inp) : pause(inp); }
-export function restart(inp) { const v = videoEl(inp); if (v && ['video', 'list', 'audiofile'].includes(inp.type)) { v.currentTime = 0; } }
+export function play(inp) { if (inp.type === 'photos') { inp.show.play = true; changed(); return; } const v = videoEl(inp); if (v && inp.type !== 'camera' && inp.type !== 'screen' && inp.type !== 'guest') safePlay(v); }
+export function pause(inp) { if (inp.type === 'photos') { inp.show.play = false; changed(); return; } const v = videoEl(inp); if (v && ['video', 'list', 'audiofile'].includes(inp.type)) v.pause(); }
+export function togglePlay(inp) { if (inp.type === 'photos') { inp.show.play = !inp.show.play; changed(); return; } const v = videoEl(inp); if (!v) return; v.paused ? play(inp) : pause(inp); }
+export function restart(inp) { if (inp.type === 'photos') { photosGo(inp, 0); return; } const v = videoEl(inp); if (v && ['video', 'list', 'audiofile'].includes(inp.type)) { v.currentTime = 0; } }
 export function seek(inp, frac) { const v = videoEl(inp); if (v && v.duration) v.currentTime = frac * v.duration; }
-export function nextItem(inp, d = 1) { if (inp.type === 'list') loadListItem(inp, inp.list.index + d, !videoEl(inp) || !videoEl(inp).paused); }
-export function setLoop(inp, on) { inp.loop = on; const v = videoEl(inp); if (v && (inp.type === 'video' || inp.type === 'audiofile')) v.loop = on; }
+export function nextItem(inp, d = 1) { if (inp.type === 'photos') { photosNext(inp, d); return; } if (inp.type === 'list') loadListItem(inp, inp.list.index + d, !videoEl(inp) || !videoEl(inp).paused); }
+export function setLoop(inp, on) { if (inp.type === 'photos') { inp.show.loop = on; return; } inp.loop = on; const v = videoEl(inp); if (v && (inp.type === 'video' || inp.type === 'audiofile')) v.loop = on; }
 
 // called when an input goes on air (program or overlay); videos auto-play
 export function onTake(id, { restartIt = true } = {}) {
   const inp = getInput(id);
   if (!inp) return;
   if (inp.type === 'scene') { inp.layers.forEach(l => l !== id && onTake(l, { restartIt })); return; }
+  if (inp.type === 'photos') { if (restartIt && inp.show.fromStart) photosGo(inp, 0); return; }
   if (!['video', 'list', 'audiofile'].includes(inp.type) || !inp.autoplay) return;
   const v = videoEl(inp);
   if (!v) return;

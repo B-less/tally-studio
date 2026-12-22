@@ -3,7 +3,8 @@ import { uid } from './util.js';
 export const TYPES = {
   camera: 'Camera', screen: 'Screen share', video: 'Video file', list: 'Video playlist', image: 'Image',
   title: 'Title', scene: 'Multi-layer scene', color: 'Colour', bars: 'Colour bars', clock: 'Clock',
-  audio: 'Audio input (mic)', audiofile: 'Audio file', netstream: 'Network stream', guest: 'Remote guest', replay: 'Instant replay', black: 'Black'
+  audio: 'Audio input (mic)', audiofile: 'Audio file', netstream: 'Network stream', guest: 'Remote guest', replay: 'Instant replay', black: 'Black',
+  photos: 'Photo slideshow', delay: 'Video delay'
 };
 export const TITLE_TEMPLATES = {
   lower: 'Lower third', ticker: 'News ticker', score: 'Scoreboard', countdown: 'Countdown timer', headline: 'Headline card', canvas: 'Free design'
@@ -45,7 +46,8 @@ export const S = {
   bank: 0, masterDb: 0, monitor: false, listen: 'M',
   buses: Object.fromEntries(['A', 'B', 'C', 'D', 'E', 'F', 'G'].map(b => [b, { db: 0, mute: false }])),
   replay: { sec: 8, source: 'pgm', sources: ['pgm'], angle: 0, quad: false, state: 'rec', clip: null, pos: 0, speed: 1, autoTake: true, autoReturn: true, returnTo: null, lastMark: 5, markIn: null, events: [], queue: [], playing: null },
-  rec: { state: 'off', msg: '', t0: 0, mode: 'server', video: 'pgm', audio: 'M' },
+  rec: { state: 'off', msg: '', t0: 0, mode: 'server', video: 'pgm', audio: 'M',
+    opts: { name: 'tally', mbps: 0, abit: 192, split: 0, wav: false, second: { on: false, video: 'vertical', audio: 'M', mbps: 0 } } },
   mc: { inputs: [], withRecord: false, state: 'off', t0: 0, msg: '' },
   scripts: [], shortcuts: [], midiOn: false,
   stream: { state: 'off', msg: '', t0: 0, stats: null },
@@ -57,7 +59,7 @@ export const S = {
 function defaultName(type) {
   const n = S.inputs.filter(i => i.type === type).length + 1;
   const base = { camera: 'Camera', screen: 'Screen', video: 'Video', list: 'Playlist', image: 'Image', title: 'Title',
-    scene: 'Scene', color: 'Colour', bars: 'Bars', clock: 'Clock', audio: 'Mic', audiofile: 'Audio', netstream: 'Stream', guest: 'Guest', replay: 'Replay', black: 'Black' }[type] || 'Input';
+    scene: 'Scene', color: 'Colour', bars: 'Bars', clock: 'Clock', audio: 'Mic', audiofile: 'Audio', netstream: 'Stream', guest: 'Guest', replay: 'Replay', black: 'Black', photos: 'Photos', delay: 'Delay' }[type] || 'Input';
   return n > 1 ? `${base} ${n}` : base;
 }
 export function newInput(type, props = {}) {
@@ -65,7 +67,7 @@ export function newInput(type, props = {}) {
   const inp = {
     id: uid(), name: '', type, tag: '', color: '#0f5c6e', src: null, srcName: '', url: '', ptz: null, go: '', triggers: [],
     loop: true, autoplay: true, restart: true,
-    device: '', micDevice: '', withMic: true,
+    device: '', micDevice: '', withMic: true, camRes: '', camFps: 0,
     layout: 'side', layers: [], bg: '#101418',
     list: { items: [], index: 0, loop: true },
     zoom: 1, panX: 0, panY: 0, rot: 0, flipH: false, flipV: false,
@@ -89,6 +91,8 @@ export function newInput(type, props = {}) {
   inp.audio.comp = Object.assign({ on: false, threshold: -24, ratio: 4 }, pa.comp || {});
   inp.audio.gate = Object.assign({ on: false, threshold: -50 }, pa.gate || {});
   inp.list = Object.assign({ items: [], index: 0, loop: true }, props.list || {});
+  inp.show = Object.assign({ items: [], index: 0, every: 5, fade: 1, fit: 'cover', motion: true, loop: true, play: true, fromStart: false }, props.show || {});
+  inp.delay = Object.assign({ source: 'pgm', sec: 5, sound: true }, props.delay || {});
   inp.layers = Array.isArray(props.layers) ? props.layers.slice() : [];
   inp.rects = Array.isArray(props.rects) ? props.rects.slice() : [];
   inp.ptz = Object.assign({ on: false, host: '', port: 0, proto: 'sony', speed: 0.5, previewPreset: 0 }, props.ptz || {});

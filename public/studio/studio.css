@@ -318,3 +318,45 @@ input.fader::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:15px
   #canvasDlg[open]{grid-template:"top" auto "main" auto "left" auto "props" auto / minmax(0,1fr)}
   .cvstage{height:58vw} .cvleft,.cvprops{overflow:visible;border-left:0;border-right:0}
 }
+
+/* ---------- Add input window ---------- */
+dialog.xwide{width:min(1060px,calc(100vw - 24px))}
+.addwin{display:grid;grid-template-columns:190px minmax(0,1fr);gap:14px;height:min(560px,calc(100vh - 170px))}
+.addnav{display:flex;flex-direction:column;gap:8px;min-height:0}
+.addnav input{background:var(--lcd);border:1px solid var(--lcd-line);border-radius:4px;min-height:34px;padding:0 10px;color:var(--lcd-ink);width:100%}
+#adNav{overflow:auto;min-height:0;display:grid;gap:2px;align-content:start;padding:2px}
+#adNav .sectitle{margin:10px 0 3px}
+#adNav button{text-align:left;background:none;border:0;border-radius:4px;min-height:30px;padding:0 10px;color:var(--silk-hi);font:500 14.5px/1.2 var(--sans);cursor:pointer}
+#adNav button:hover{background:rgba(255,255,255,.06)}
+#adNav button[aria-current=true]{background:var(--amber);color:#1E1400}
+.addpane{background:var(--lcd);border:1px solid #000;border-radius:6px;padding:14px;overflow:auto;min-height:0;display:grid;gap:12px;align-content:start}
+.adhead h3{margin:0 0 4px;font:700 19px/1.1 var(--cond);letter-spacing:.02em;text-transform:none;color:#EEF1F3}
+.adhead p{margin:0}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:12px}
+.gitem{display:grid;gap:6px;align-content:start;min-width:0;background:none;border:0;padding:0;text-align:left;color:var(--lcd-ink)}
+.gitem canvas,.gitem img,.gitem video{width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border:1px solid var(--lcd-line);border-radius:4px}
+.gitem b{font:500 13.5px/1.25 var(--sans);overflow-wrap:anywhere}
+.gitem.file{cursor:pointer;padding:6px;border-radius:6px;background:#111820}
+.gitem.file:hover{background:#1a2530}
+.gitem .lbtn{min-height:30px}
+.filebtn{display:inline-flex;align-items:center;position:relative;overflow:hidden}
+.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}
+.filebtn:focus-within{outline:3px solid var(--focus);outline-offset:2px}
+.swgrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;max-width:480px}
+.swgrid button{aspect-ratio:16/10;border:1px solid var(--lcd-line);border-radius:5px;background:var(--c);cursor:pointer}
+.lf.top{align-items:start}
+.plist img{width:52px;height:30px;object-fit:cover;border-radius:2px;background:#000}
+.prof select,.prof input{background:#111820;border:1px solid var(--lcd-line);border-radius:3px;min-height:34px;padding:0 8px;color:var(--lcd-ink);min-width:0;flex:1 1 150px}
+.prof .hint{flex-basis:100%}.prof .hint:empty{display:none}
+@media (max-width:640px){.addwin{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}#adNav{max-height:130px}}
+
+/* ---------- drawing on program ---------- */
+.drawbar{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:60;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;width:max-content;max-width:calc(100vw - 20px);padding:9px 12px;border-radius:9px;background:var(--chassis);box-shadow:0 12px 34px rgba(0,0,0,.6),0 0 0 1px #000,inset 0 1px 0 rgba(255,255,255,.1)}
+.drawbar b{font:700 15px/1 var(--cond);color:#EEF1F3}
+.drawbar label{font:500 13px/1 var(--sans);color:var(--silk-hi)}
+.drawbar select{background:var(--lcd);border:1px solid var(--lcd-line);border-radius:3px;min-height:32px;padding:0 6px;color:var(--lcd-ink)}
+.drawbar .end{margin-left:auto}
+.drawbar .lbtn:disabled{opacity:.4;cursor:default}
+.swatch{width:30px;height:30px;border-radius:50%;border:2px solid var(--chassis);background:var(--c);box-shadow:0 0 0 1px #6A7178;cursor:pointer}
+.swatch.on{box-shadow:0 0 0 3px #fff}
+.drawing #pgm,.drawing #cleanCv{cursor:crosshair;touch-action:none}

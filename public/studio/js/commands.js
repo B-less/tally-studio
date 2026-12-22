@@ -7,6 +7,8 @@ import * as out from './outputs.js';
 import { cdLeft } from './render.js';
 import { ptz } from './ptz.js';
 import * as auto from './automation.js';
+import { photosGo } from './photos.js';
+import { D as DRAW, DRAW_TOOLS, drawMode, drawUndo, drawClear } from './telestrator.js';
 
 const num = (v, d = 0) => { const n = parseFloat(v); return Number.isFinite(n) ? n : d; };
 function inp(a, fallbackPreview = false) {
@@ -101,6 +103,11 @@ export const FUNCTIONS = {
   nextitem: a => media.nextItem(inp(a), 1),
   previousitem: a => media.nextItem(inp(a), -1),
   seek: a => media.seek(inp(a), clamp(num(a.value, 0), 0, 1)),
+  selectitem: a => { const i = inp(a), n = Math.max(0, Math.round(num(a.value, 1)) - 1); if (i.type === 'photos') photosGo(i, n); else if (i.type === 'list') media.nextItem(i, n - i.list.index); },
+  setdelayseconds: a => { const i = inp(a); if (i.type !== 'delay') throw new Error('That input is not a video delay'); i.delay.sec = clamp(num(a.value, 5), 0.5, 60); },
+  // drawing on program
+  draw: a => drawMode(onOff(a.value, DRAW.on)), drawclear: () => drawClear(), drawundo: () => drawUndo(),
+  drawtool: a => { const k = String(a.value || '').toLowerCase(); if (!DRAW_TOOLS[k]) throw new Error('Unknown drawing tool'); DRAW.tool = k; },
   // titles
   settext: a => setTitleField(inp(a), a.field || a.selectedname || 'name', a.value),
   scoreadd: a => { const i = inp(a), T = i.title, team = String(a.team || 'A').toUpperCase() === 'B' ? 'scoreB' : 'scoreA'; T[team] = Math.max(0, T[team] + num(a.value, 1)); },

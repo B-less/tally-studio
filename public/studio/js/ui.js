@@ -13,16 +13,20 @@ import { setupCanvas, openCanvas, canEdit } from './canvas.js';
 import { titleParts, fromTemplate } from './design.js';
 import { buildControls, refreshControls, frameControls } from './controls.js';
 import { ptzPad } from './ptz.js';
+import { openAdd } from './addinput.js';
+import { MAX_DELAY } from './delay.js';
+import { setupDrawing, refreshDrawing } from './telestrator.js';
 import * as auto from './automation.js';
 
 let H = {}; // hooks from main: addInput, removeInput, openClean, setResolution
-const AV_TYPES = ['camera', 'screen', 'video', 'list', 'audio', 'audiofile', 'guest', 'netstream'];
-const PIC_TYPES = ['camera', 'screen', 'video', 'list', 'image', 'guest', 'netstream'];
+const AV_TYPES = ['camera', 'screen', 'video', 'list', 'audio', 'audiofile', 'guest', 'netstream', 'delay'];
+const PIC_TYPES = ['camera', 'screen', 'video', 'list', 'image', 'guest', 'netstream', 'photos', 'delay'];
 
 /* ====================================================================== */
 export function buildUI(hooks) {
   H = hooks;
   setupCanvas({ addInput: hooks.addInput });
+  setupDrawing();
   $('#canvasBtn').addEventListener('click', () => openCanvas(S.pvw));
   $('#pvwEdit').addEventListener('click', () => openCanvas(S.pvw));
   buildControls($('#panel'), { overlaySettings, transSettings, changed, replayDialog });
@@ -84,7 +88,7 @@ function cardHtml(inp) {
   let extra = '';
   if (inp.type === 'title' && titleParts(t).score) extra = `<div class="cextra"><button class="cb" data-a="sa+">${esc(t.teamA).slice(0, 4)} +1</button><button class="cb" data-a="sa-">−1</button><button class="cb" data-a="sb+">${esc(t.teamB).slice(0, 4)} +1</button><button class="cb" data-a="sb-">−1</button><button class="cb" data-a="cd">Clock</button></div>`;
   if (inp.type === 'title' && titleParts(t).cd && !titleParts(t).score) extra = `<div class="cextra"><button class="cb wide" data-a="cd">Start</button><button class="cb" data-a="cdr">Reset</button></div>`;
-  if (inp.type === 'list') extra = `<div class="cextra"><button class="cb" data-a="prev">Prev</button><button class="cb" data-a="next">Next</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
+  if (inp.type === 'list' || inp.type === 'photos') extra = `<div class="cextra">${inp.type === 'photos' ? '<button class="cb" data-a="play" title="Play or pause">&#9654;</button>' : ''}<button class="cb" data-a="prev">Prev</button><button class="cb" data-a="next">Next</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
   return `<div class="chead"><span class="num"></span><span class="cname"></span><button class="cg ctag" data-a="tag" title="Colour label" aria-label="Colour label"><i></i></button><button class="cg" data-a="edit" title="Input settings (or right-click the tile)" aria-label="Input settings">&#9881;</button></div>
     <div class="thumb" title="Click: preview. Double-click: cut to program."><canvas width="192" height="108"></canvas><span class="ttype">${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}</span>
     ${vid ? '<div class="prog" data-a="seek"><i></i></div><span class="ptime"></span>' : ''}${AV_TYPES.includes(inp.type) ? '<div class="tmeter"><i></i></div>' : ''}</div>
@@ -99,8 +103,8 @@ function cardHtml(inp) {
 /* show one kind of input at a time */
 const KINDS = {
   all: ['All', null],
-  live: ['Live', ['camera', 'screen', 'guest', 'netstream']],
-  media: ['Media', ['video', 'list', 'image', 'replay']],
+  live: ['Live', ['camera', 'screen', 'guest', 'netstream', 'delay']],
+  media: ['Media', ['video', 'list', 'image', 'photos', 'replay']],
   gfx: ['Graphics', ['title', 'scene', 'color', 'bars', 'clock', 'black']],
   audio: ['Audio', ['audio', 'audiofile']]
 };
@@ -182,9 +186,9 @@ function refreshCards(tl) {
     const cutB = r.btn('cut'); if (cutB) cutB.className = 'cb wide' + (inp.id === S.pgm ? ' red' : '');
     const mb = r.btn('mute'); if (mb) mb.className = 'cb' + (inp.audio.mute ? ' red' : '');
     const v = videoEl(inp), pb = r.btn('play');
-    if (pb) { pb.innerHTML = v && !v.paused ? '&#10073;&#10073;' : '&#9654;'; pb.className = 'cb' + (v && !v.paused ? ' green' : ''); }
+    if (pb) { const on = inp.type === 'photos' ? inp.show.play : v && !v.paused; pb.innerHTML = on ? '&#10073;&#10073;' : '&#9654;'; pb.className = 'cb' + (on ? ' green' : ''); }
     if (inp.type === 'title' && inp.title.cd) { const b = r.btn('cd'); if (b) { b.textContent = titleParts(inp.title).score ? (inp.title.cd.run ? 'Stop' : 'Clock') : inp.title.cd.run ? 'Stop' : 'Start'; b.className = 'cb' + (inp.title.template === 'countdown' ? ' wide' : '') + (inp.title.cd.run ? ' green' : ''); } }
-    if (r.item) r.item.textContent = inp.list.items.length ? `${inp.list.index + 1} / ${inp.list.items.length}` : 'Empty';
+    if (r.item) { const L = inp.type === 'photos' ? inp.show : inp.list; r.item.textContent = L.items.length ? `${L.index + 1} / ${L.items.length}` : 'Empty'; }
   });
 }
 function onCardClick(e) {
@@ -342,6 +346,7 @@ export function updateMeters() {
 /* refresh + per frame                                                     */
 let tallyCache = { pgm: new Set(), pvw: new Set() };
 export function refreshUI() {
+  refreshDrawing();
   const tl = tally(); tallyCache = tl;
   refreshCards(tl);
   refreshMixer(tl);
@@ -420,26 +425,7 @@ const inputOpts = (cur, filter = () => true, none = 'None') => opt('', none, !cu
 async function mediaLibrary() { try { const r = await fetch('/api/media'); return r.ok ? r.json() : []; } catch (e) { return []; } }
 
 /* ---------- add input ---------- */
-export function addDialog() {
-  const d = dlg('addDlg', 'wide');
-  const blurb = {
-    camera: 'Webcam, capture card or virtual camera', screen: 'A screen, window or browser tab', video: 'MP4 or WebM file', list: 'Several videos played in order',
-    image: 'PNG, JPG, logo with transparency', title: 'Lower third, ticker, scoreboard, countdown, headline', scene: 'Combine inputs: side by side, grid, picture in picture',
-    color: 'Solid colour', bars: 'Test pattern', clock: 'Live clock', audio: 'Microphone or audio interface', audiofile: 'MP3 or WAV music, jingles, sound effects', netstream: 'SRT, RTSP, RTMP, HLS or UDP from a camera, encoder or another PC', guest: 'A person joining from a phone or laptop',
-    replay: 'Records program so you can replay it slowed down', black: 'Black frame'
-  };
-  d.innerHTML = `<h2>Add input</h2><div class="typegrid">${Object.entries(TYPES).map(([k, v]) => `<button class="k" data-t="${k}">${esc(v)}<br><small style="font:500 11px var(--sans);letter-spacing:0;text-transform:none;opacity:.75">${esc(blurb[k])}</small></button>`).join('')}</div><div class="row-end"><button class="k" id="addCancel">Cancel</button></div>`;
-  d.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => {
-    const t = b.dataset.t;
-    if (t === 'replay' && S.inputs.some(i => i.type === 'replay')) { toast('There is already a replay input.'); return; }
-    d.close();
-    const inp = newInput(t);
-    if (['color', 'bars', 'clock', 'black'].includes(t)) { H.addInput(inp); return; }
-    editInput(inp, true);
-  }));
-  $('#addCancel', d).addEventListener('click', () => d.close());
-  d.showModal();
-}
+export function addDialog() { openAdd(dlg('addDlg', 'xwide'), H, editInput); }
 
 /* ---------- input editor ---------- */
 export async function editInput(inp, isNew) {
@@ -447,7 +433,7 @@ export async function editInput(inp, isNew) {
   const d = dlg('inputDlg', 'wide');
   const T = inp.title, t = inp.type;
   const [lib, devs] = await Promise.all([
-    ['video', 'list', 'image', 'audiofile'].includes(t) ? mediaLibrary() : [],
+    ['video', 'list', 'image', 'audiofile', 'photos'].includes(t) ? mediaLibrary() : [],
     ['camera', 'audio'].includes(t) ? listDevices() : { cams: [], mics: [] }
   ]);
   const libFor = kind => lib.filter(f => f.kind === kind);
@@ -457,7 +443,9 @@ export async function editInput(inp, isNew) {
       typeHtml = `<label class="lf">Camera <select id="fCam">${opt('', 'Default camera', !inp.device)}${devs.cams.map(c => opt(c.id, c.label, c.id === inp.device)).join('')}</select></label>
         <label class="lchk"><input type="checkbox" id="fWithMic" ${inp.withMic ? 'checked' : ''}> Include a microphone with this camera</label>
         <label class="lf">Microphone <select id="fMic">${opt('', 'Default microphone', !inp.micDevice)}${devs.mics.map(c => opt(c.id, c.label, c.id === inp.micDevice)).join('')}</select></label>
-        ${devs.cams.length && !devs.cams[0].label.trim() ? '' : ''}<p class="hint">Device names appear after the browser has been given camera permission once.</p>`;
+        <div class="cols2"><label class="lf">Camera size <select id="fCamRes">${[['', 'Same as the output'], ['640x480', '640 x 480'], ['1280x720', '1280 x 720'], ['1920x1080', '1920 x 1080'], ['2560x1440', '2560 x 1440'], ['3840x2160', '3840 x 2160']].map(([v, l]) => opt(v, l, v === inp.camRes)).join('')}</select></label>
+        <label class="lf">Camera rate <select id="fCamFps">${[[0, 'Same as the output'], [25, '25 fps'], [30, '30 fps'], [50, '50 fps'], [60, '60 fps']].map(([v, l]) => opt(v, l, v === inp.camFps)).join('')}</select></label></div>
+        <p class="hint">The camera gives the closest size and rate it has. Device names appear after the browser has been given camera permission once.</p>`;
       break;
     case 'audio':
       typeHtml = `<label class="lf">Microphone <select id="fMic">${opt('', 'Default microphone', !inp.micDevice)}${devs.mics.map(c => opt(c.id, c.label, c.id === inp.micDevice)).join('')}</select></label>`;
@@ -492,6 +480,28 @@ export async function editInput(inp, isNew) {
       typeHtml = `<label class="lf">From media folder <select id="fLib">${opt('', inp.src ? '(keep current: ' + (inp.srcName || 'image') + ')' : 'Choose an image', true)}${libFor('image').map(f => opt(f.url, f.name)).join('')}</select></label>
         <label class="lf">Or upload <input type="file" id="fFile" accept="image/*"></label><p class="hint" id="fUp">PNG and WebP keep transparency, so logos work as overlays.</p>`;
       break;
+    case 'photos': {
+      const s = inp.show;
+      typeHtml = `<div class="lf top">Photos <div class="plist" id="fShots"></div></div>
+        <div class="lbtns"><label class="lbtn on filebtn">Upload photos<input type="file" id="fShotUp" accept="image/*" multiple></label><button type="button" class="lbtn" id="fShotMix">Shuffle the order</button><button type="button" class="lbtn" id="fShotNone">Remove all</button></div>
+        <p class="hint" id="fUp" role="status">Uploads are copied into the media folder, so the project can open them again.</p>
+        <label class="lf">Add from media folder <select id="fShotLib">${opt('', 'Choose a photo', true)}${libFor('image').map(f => opt(f.url, f.name)).join('')}</select></label>
+        <div class="cols2"><label class="lf">Seconds each <input type="number" id="fEvery" min="1" max="600" step="1" value="${s.every}"></label>
+        <label class="lf">Crossfade <select id="fFade">${[[0, 'None (cut)'], [0.5, '0.5 s'], [1, '1 s'], [2, '2 s'], [3, '3 s']].map(([v, l]) => opt(v, l, v === s.fade)).join('')}</select></label>
+        <label class="lf">Fit <select id="fFit">${opt('cover', 'Fill the frame', s.fit === 'cover')}${opt('contain', 'Show the whole photo', s.fit !== 'cover')}</select></label>
+        <label class="lf">Background <input type="color" id="fBg" value="${esc(inp.bg)}"></label></div>
+        <div class="cols2"><label class="lchk"><input type="checkbox" id="fMotion" ${s.motion ? 'checked' : ''}> Slow zoom</label><label class="lchk"><input type="checkbox" id="fShowLoop" ${s.loop ? 'checked' : ''}> Start again after the last photo</label>
+        <label class="lchk"><input type="checkbox" id="fFromStart" ${s.fromStart ? 'checked' : ''}> Start from the first photo when taken on air</label></div>`;
+      break;
+    }
+    case 'delay': {
+      const v = inp.delay;
+      typeHtml = `<label class="lf">Show <select id="fDSrc">${opt('pgm', 'Program', v.source === 'pgm')}${S.inputs.filter(i => i.id !== inp.id && !['delay', 'audio', 'audiofile'].includes(i.type)).map(i => opt(i.id, `${inputNum(i.id)}: ${i.name}`, i.id === v.source)).join('')}</select></label>
+        <label class="lf">Delay (seconds) <input type="number" id="fDSec" min="0.5" max="${MAX_DELAY}" step="0.5" value="${v.sec}"></label>
+        <label class="lchk"><input type="checkbox" id="fDSnd" ${v.sound ? 'checked' : ''}> Delay the input's sound too</label>
+        <p class="hint">The picture appears once the delay has filled. Program is delayed without sound, because its own sound would come back into the mix. Changing the source or the output size starts the delay again.</p>`;
+      break;
+    }
     case 'color': case 'clock':
       typeHtml = `<label class="lf">Colour <input type="color" id="fColor" value="${esc(inp.color)}"></label>`;
       break;
@@ -600,6 +610,7 @@ export async function editInput(inp, isNew) {
       <button type="submit" class="k green" id="fApply">${isNew ? 'Add input' : 'Apply'}</button>
     </div></form>`;
 
+  const up = $('#fUp', d), err = $('#fErr', d), applyBtn = $('#fApply', d);
   const live = (sel, fn, ev = 'input') => { const el = $(sel, d); if (el) el.addEventListener(ev, () => { fn(el); changed(); }); return el; };
   live('#fName', el => { inp.name = el.value.trim().slice(0, 24) || inp.name; });
   live('#fColor', el => { inp.color = el.value; });
@@ -620,6 +631,31 @@ export async function editInput(inp, isNew) {
   live('#fAuto', el => { inp.autoplay = el.checked; }, 'change');
   live('#fRestart', el => { inp.restart = el.checked; }, 'change');
   live('#fLoopList', el => { inp.list.loop = el.checked; }, 'change');
+  // photos
+  if (t === 'photos') {
+    const s = inp.show, box = $('#fShots', d);
+    const fill = () => {
+      box.innerHTML = s.items.map((p, k) => `<div data-k="${k}"><img src="${esc(p.url)}" alt=""><span>${k + 1}. ${esc(p.name)}</span><button type="button" class="lbtn" data-mv="-1" aria-label="Move up" ${k ? '' : 'disabled'}>&#8593;</button><button type="button" class="lbtn" data-mv="1" aria-label="Move down" ${k < s.items.length - 1 ? '' : 'disabled'}>&#8595;</button><button type="button" class="lbtn danger" data-rm aria-label="Remove">✕</button></div>`).join('') || '<span class="hint">No photos yet.</span>';
+      changed();
+    };
+    box.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return; const k = +b.closest('[data-k]').dataset.k;
+      if (b.hasAttribute('data-rm')) s.items.splice(k, 1); else { const [q] = s.items.splice(k, 1); s.items.splice(k + +b.dataset.mv, 0, q); }
+      fill();
+    });
+    $('#fShotUp', d).addEventListener('change', async e => { const fs = [...e.target.files]; for (const f of fs) { s.items.push(await doUpload(f)); fill(); } $('#fUp', d).textContent = `Added ${fs.length} photo${fs.length === 1 ? '' : 's'}.`; e.target.value = ''; });
+    $('#fShotLib', d).addEventListener('change', e => { const o = e.target.selectedOptions[0]; if (o.value) { s.items.push({ url: o.value, name: o.textContent }); fill(); } e.target.value = ''; });
+    $('#fShotMix', d).addEventListener('click', () => { for (let i = s.items.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [s.items[i], s.items[j]] = [s.items[j], s.items[i]]; } fill(); });
+    $('#fShotNone', d).addEventListener('click', () => { s.items = []; s.index = 0; fill(); });
+    live('#fEvery', el => { s.every = clamp(+el.value || 5, 1, 600); });
+    live('#fFade', el => { s.fade = +el.value; }, 'change'); live('#fFit', el => { s.fit = el.value; }, 'change');
+    live('#fMotion', el => { s.motion = el.checked; }, 'change'); live('#fShowLoop', el => { s.loop = el.checked; }, 'change'); live('#fFromStart', el => { s.fromStart = el.checked; }, 'change');
+    fill();
+  }
+  // delay
+  live('#fDSrc', el => { inp.delay.source = el.value; }, 'change');
+  live('#fDSec', el => { inp.delay.sec = clamp(+el.value || 5, 0.5, MAX_DELAY); }, 'change');
+  live('#fDSnd', el => { inp.delay.sound = el.checked; }, 'change');
   // replay
   live('#fRSec', el => { S.replay.sec = +el.value; }, 'change');
   d.querySelectorAll('[data-angle]').forEach(sel => sel.addEventListener('change', () => {
@@ -735,7 +771,6 @@ export async function editInput(inp, isNew) {
 
   // uploads
   let pendingSrc = null;
-  const up = $('#fUp', d), err = $('#fErr', d), applyBtn = $('#fApply', d);
   const doUpload = async file => {
     applyBtn.disabled = true;
     try {
@@ -776,8 +811,9 @@ export async function editInput(inp, isNew) {
     let need = isNew;
     if (t === 'camera') {
       const cam = $('#fCam', d).value, mic = $('#fMic', d).value, wmic = $('#fWithMic', d).checked;
-      if (cam !== inp.device || mic !== inp.micDevice || wmic !== inp.withMic || !inp.rt.stream) need = true;
-      Object.assign(inp, { device: cam, micDevice: mic, withMic: wmic });
+      const camRes = $('#fCamRes', d).value, camFps = +$('#fCamFps', d).value;
+      if (cam !== inp.device || mic !== inp.micDevice || wmic !== inp.withMic || camRes !== inp.camRes || camFps !== inp.camFps || !inp.rt.stream) need = true;
+      Object.assign(inp, { device: cam, micDevice: mic, withMic: wmic, camRes, camFps });
     }
     if (t === 'audio') { const mic = $('#fMic', d).value; if (mic !== inp.micDevice || !inp.rt.stream) need = true; inp.micDevice = mic; }
     if (t === 'screen' && ($('#fReshare', d) || {}).checked) need = true;
@@ -794,6 +830,7 @@ export async function editInput(inp, isNew) {
       if (!inp.src) { err.textContent = t === 'image' ? 'Choose or upload an image.' : t === 'audiofile' ? 'Choose or upload an audio file.' : 'Choose or upload a video.'; return; }
       if (isNew && inp.name === newInput(t).name.replace(/\s\d+$/, '') && inp.srcName) inp.name = inp.srcName.replace(/\.[^.]+$/, '').slice(0, 24);
     }
+    if (t === 'photos' && isNew && !inp.show.items.length) { err.textContent = 'Add at least one photo.'; return; }
     if (t === 'list') {
       const items = [...d.querySelectorAll('#fList input:checked')].map(c => ({ url: c.value, name: c.dataset.name }));
       const before = JSON.stringify(inp.list.items);
@@ -949,12 +986,14 @@ const SERVICES = {
   twitch: { label: 'Twitch', url: 'rtmp://live.twitch.tv/app' },
   kick: { label: 'Kick', url: '' }
 };
-function streamDialog() {
+function streamDialog(loaded = '') {
   const d = dlg('streamDlg', 'wide');
+  d._prof = typeof loaded === 'string' ? loaded : '';
   const s = out.streamSettings();
   const svcOf = url => (Object.entries(SERVICES).find(([k, v]) => v.url && v.url === url) || ['custom'])[0];
   d.innerHTML = `<h2>Stream</h2><div class="lcd">
     <p class="hint">Sends program to up to five destinations at once through FFmpeg on this computer. Paste the server URL and the stream key from your platform's live dashboard.</p>
+    <div class="urlrow prof"><select id="sProf" aria-label="Saved profile"></select><button class="lbtn" id="sPLoad">Load</button><button class="lbtn danger" id="sPDel">Delete</button><input type="text" id="sPName" maxlength="40" placeholder="Profile name" aria-label="Profile name"><button class="lbtn on" id="sPSave">Save as profile</button><span class="hint" id="sPMsg" role="status"></span></div>
     ${s.dests.map((x, i) => `<div class="dest"><select data-svc="${i}" aria-label="Destination ${i + 1} service">${Object.entries(SERVICES).map(([k, v]) => opt(k, v.label, k === svcOf(x.url))).join('')}</select>
       <input type="text" data-url="${i}" placeholder="rtmp://server/app" value="${esc(x.url)}" aria-label="Destination ${i + 1} URL"><input type="password" data-key="${i}" placeholder="Stream key" value="${esc(x.key)}" aria-label="Destination ${i + 1} stream key" autocomplete="off"></div>`).join('')}
     <div class="sec cols2">
@@ -975,6 +1014,20 @@ function streamDialog() {
     vbit: +$('#sQ', d).value, abit: +$('#sA', d).value, preset: $('#sP', d).value, encode: $('#sE', d).value, remember: $('#sRem', d).checked, auto: $('#sAuto', d).checked
   });
   d.querySelectorAll('[data-svc]').forEach(sel => sel.addEventListener('change', () => { const u = SERVICES[sel.value].url; if (u) d.querySelector(`[data-url="${sel.dataset.svc}"]`).value = u; }));
+  const fillProf = cur => { const L = Object.keys(out.streamProfiles()).sort((a, b) => a.localeCompare(b)); $('#sProf', d).innerHTML = L.length ? L.map(n => opt(n, n, n === cur)).join('') : opt('', 'No saved profiles', true); $('#sPLoad', d).disabled = $('#sPDel', d).disabled = !L.length; };
+  const say = m => { $('#sPMsg', d).textContent = m; };
+  fillProf(d._prof); if (d._prof) { $('#sPName', d).value = d._prof; say(`Loaded ${d._prof}`); } d._prof = '';
+  $('#sPSave', d).addEventListener('click', () => {
+    const n = $('#sPName', d).value.trim(), st = read(); if (!n) { say('Type a profile name first.'); return; }
+    if (out.streamProfiles()[n] && !confirm(`Replace the profile "${n}"?`)) return;
+    out.saveStreamProfile(n, st); fillProf(n); say(st.remember ? `Saved ${n}` : `Saved ${n} without its stream keys`);
+  });
+  $('#sPLoad', d).addEventListener('click', () => {
+    const n = $('#sProf', d).value, p = out.streamProfiles()[n]; if (!p) return;
+    if (out.streaming()) { say('Stop streaming before loading another profile.'); return; }
+    out.saveStreamSettings(p); d.close(); streamDialog(n);
+  });
+  $('#sPDel', d).addEventListener('click', () => { const n = $('#sProf', d).value; if (n && confirm(`Delete the profile "${n}"?`)) { out.deleteStreamProfile(n); fillProf(); say(`Deleted ${n}`); } });
   $('#sSave', d).addEventListener('click', () => { out.saveStreamSettings(read()); toast('Stream settings saved'); });
   $('#sClose', d).addEventListener('click', () => d.close());
   $('#sGo', d).addEventListener('click', () => {
@@ -1076,12 +1129,25 @@ function outputsDialog() {
 
 /* ---------- recording ---------- */
 async function recDialog() {
-  const d = dlg('recDlg');
+  const d = dlg('recDlg', 'wide');
+  const O = S.rec.opts, O2 = O.second;
+  const mb = cur => [[0, 'Automatic'], [3, '3 Mbps (small files)'], [6, '6 Mbps'], [10, '10 Mbps'], [16, '16 Mbps'], [25, '25 Mbps'], [40, '40 Mbps (large files)']].map(([v, l]) => opt(v, l, v === cur)).join('');
+  const hs = cur => [[0, 'Same as program'], [1080, '1080 lines'], [720, '720 lines'], [540, '540 lines'], [360, '360 lines']].map(([v, l]) => opt(v, l, v === (cur || 0))).join('');
+  const pics = cur => opt('pgm', 'Program (16:9)', cur !== 'vertical') + opt('vertical', 'Vertical 9:16', cur === 'vertical');
   d.innerHTML = `<h2>Record</h2><div class="lcd">
     <label class="lchk"><input type="radio" name="rmode" value="server" ${S.rec.mode === 'server' ? 'checked' : ''}> Save to the TallyStudio/recordings folder (MP4 with FFmpeg)</label>
     <label class="lchk"><input type="radio" name="rmode" value="browser" ${S.rec.mode === 'browser' ? 'checked' : ''}> Download from the browser when recording stops</label>
     <div class="cols2"><label class="lf">Picture <select id="rV">${opt('pgm', 'Program (16:9)', S.rec.video !== 'vertical')}${opt('vertical', 'Vertical 9:16', S.rec.video === 'vertical')}</select></label>
-    <label class="lf">Sound <select id="rAu">${busOpts(S.rec.audio)}</select></label></div>
+    <label class="lf">Sound <select id="rAu">${busOpts(S.rec.audio)}</select></label>
+    <label class="lf">Quality <select data-o="mbps">${mb(O.mbps)}</select></label><label class="lf">Size <select data-o="size">${hs(O.size)}</select></label>
+    <label class="lf">Sound quality <select data-o="abit">${[128, 192, 256, 320].map(v => opt(v, v + ' kbps', v === O.abit)).join('')}</select></label>
+    <label class="lf">Cut into files of <select data-o="split">${[[0, 'Any length (one file)'], [5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour']].map(([v, l]) => opt(v, l, v === O.split)).join('')}</select></label>
+    <label class="lf">File name <input type="text" id="rName" maxlength="40" value="${esc(O.name)}" placeholder="tally"></label></div>
+    <label class="lchk"><input type="checkbox" data-o="wav" ${O.wav ? 'checked' : ''}> Also save the sound as a WAV file for editing</label>
+    <p class="hint" id="rSize"></p>
+    <div class="sec"><label class="lchk"><input type="checkbox" data-o2="on" ${O2.on ? 'checked' : ''}> Record a second file at the same time</label>
+      <div class="cols2" id="r2Box"><label class="lf">Picture <select data-o2="video">${pics(O2.video)}</select></label><label class="lf">Sound <select data-o2="audio">${busOpts(O2.audio)}</select></label>
+      <label class="lf">Quality <select data-o2="mbps">${mb(O2.mbps)}</select></label><label class="lf">Size <select data-o2="size">${hs(O2.size)}</select></label></div></div>
     <div class="sec"><p class="sectitle">Status</p><div class="sstat" id="rStat"></div></div>
     <div class="sec"><p class="sectitle">MultiCorder</p>
       <p class="hint">Records each chosen input to its own file at the same time (cameras record their own feed, other inputs as drawn), for editing later. Files go to the recordings folder.</p>
@@ -1095,6 +1161,16 @@ async function recDialog() {
   $('#rGo', d).addEventListener('click', () => out.toggleRecord());
   $('#rV', d).addEventListener('change', e => { S.rec.video = e.target.value; changed(); });
   $('#rAu', d).addEventListener('change', e => { S.rec.audio = e.target.value; changed(); });
+  $('#rName', d).addEventListener('input', e => { O.name = e.target.value.trim(); changed(); sizes(); });
+  const val = el => (el.type === 'checkbox' ? el.checked : /^\d+$/.test(el.value) ? +el.value : el.value);
+  d.querySelectorAll('[data-o]').forEach(el => el.addEventListener('change', () => { O[el.dataset.o] = val(el); changed(); sizes(); }));
+  d.querySelectorAll('[data-o2]').forEach(el => el.addEventListener('change', () => { O2[el.dataset.o2] = val(el); changed(); sizes(); }));
+  const sizes = () => {
+    $('#r2Box', d).classList.toggle('hidden', !O2.on);
+    const m = out.recMbps(O) + (O2.on ? out.recMbps(O2) : 0), gb = (m + O.abit / 1000) * 3600 / 8000, free = sys && sys.free ? +sys.free : 0;
+    $('#rSize', d).textContent = `About ${gb.toFixed(1)} GB an hour${free ? `; ${free.toFixed(1)} GB is free, enough for about ${free / gb < 1 ? Math.round(free / gb * 60) + ' minutes' : (free / gb).toFixed(1) + ' hours'}` : ''}. Changes apply to the next recording.${O.split && S.rec.mode === 'server' ? ' It is recorded in one go and cut into files when you stop, so nothing is missing between them.' : ''}`;
+  };
+  sizes();
   d.querySelectorAll('#mcList input').forEach(c => c.addEventListener('change', () => { S.mc.inputs = [...d.querySelectorAll('#mcList input:checked')].map(x => x.value); changed(); }));
   $('#mcWith', d).addEventListener('change', e => { S.mc.withRecord = e.target.checked; changed(); });
   $('#mcGo', d).addEventListener('click', () => out.toggleMulti());
@@ -1223,6 +1299,7 @@ function helpDialog() {
     <tr><td><kbd>R</kbd></td><td>Start or stop recording</td></tr>
     <tr><td><kbd>M</kbd> / <kbd>P</kbd> / <kbd>L</kbd></td><td>Replay: mark last clip / play 100% / back to live</td></tr>
     <tr><td><kbd>C</kbd></td><td>Open the canvas to edit titles, scenes, framing and overlays</td></tr>
+    <tr><td><kbd>D</kbd></td><td>Draw on program (<kbd>Ctrl</kbd> + <kbd>Z</kbd> undo, <kbd>Delete</kbd> clear, <kbd>Esc</kbd> done)</td></tr>
     <tr><td><kbd>F</kbd> / <kbd>X</kbd></td><td>Full-screen program / external output window</td></tr>
     <tr><td><kbd>A</kbd></td><td>Add input</td></tr>
   </table>

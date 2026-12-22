@@ -5,7 +5,7 @@ import { ensureBusValid } from './switcher.js';
 import { bus, changed, toast } from './util.js';
 import { cdLeft } from './render.js';
 
-const KEEP = ['id', 'name', 'type', 'tag', 'color', 'src', 'srcName', 'url', 'ptz', 'go', 'triggers', 'loop', 'autoplay', 'restart', 'device', 'micDevice', 'withMic',
+const KEEP = ['id', 'name', 'type', 'tag', 'color', 'src', 'srcName', 'url', 'ptz', 'go', 'triggers', 'loop', 'autoplay', 'restart', 'device', 'micDevice', 'withMic', 'camRes', 'camFps', 'show', 'delay',
   'layout', 'layers', 'rects', 'bg', 'list', 'zoom', 'panX', 'panY', 'rot', 'flipH', 'flipV', 'cc', 'crop', 'chroma', 'audio', 'title'];
 let resolutionHook = () => { };
 export function onResolution(f) { resolutionHook = f; }
@@ -19,13 +19,14 @@ export function serialize() {
       ovl: S.ovl.map(o => ({ input: o.input, layout: o.layout, pos: o.pos, x: o.x, y: o.y, size: o.size, dur: o.dur, border: o.border, trans: o.trans, stinger: o.stinger, stCut: o.stCut })),
       replay: { sec: S.replay.sec, source: S.replay.source, sources: S.replay.sources, quad: S.replay.quad, autoTake: S.replay.autoTake, autoReturn: S.replay.autoReturn, speed: S.replay.speed },
       scripts: S.scripts, shortcuts: S.shortcuts, midiOn: S.midiOn,
-      recMode: S.rec.mode, recVideo: S.rec.video, recAudio: S.rec.audio, mc: { inputs: S.mc.inputs, withRecord: S.mc.withRecord }, bank: S.bank, buses: S.buses, listen: S.listen
+      recMode: S.rec.mode, recVideo: S.rec.video, recAudio: S.rec.audio, recOpts: S.rec.opts, mc: { inputs: S.mc.inputs, withRecord: S.mc.withRecord }, bank: S.bank, buses: S.buses, listen: S.listen
     },
     pgm: S.pgm, pvw: S.pvw,
     inputs: S.inputs.map(i => {
       const o = {};
       for (const k of KEEP) o[k] = i[k] === undefined ? null : JSON.parse(JSON.stringify(i[k]));
       if (o.src && String(o.src).startsWith('blob:')) { o.src = null; }
+      if (o.show) o.show.items = (o.show.items || []).filter(it => !String(it.url).startsWith('blob:'));
       if (o.list) o.list.items = (o.list.items || []).filter(it => !String(it.url).startsWith('blob:'));
       if (o.title && o.title.cd) { o.title.cd.left = Math.ceil(cdLeft(i.title)); o.title.cd.run = false; }
       return o;
@@ -50,6 +51,7 @@ export async function load(data, { quiet = false } = {}) {
   if (st.recMode) S.rec.mode = st.recMode;
   S.scripts = Array.isArray(st.scripts) ? st.scripts : []; S.shortcuts = Array.isArray(st.shortcuts) ? st.shortcuts : []; S.midiOn = !!st.midiOn;
   S.rec.video = st.recVideo || 'pgm'; S.rec.audio = st.recAudio || 'M';
+  if (st.recOpts) Object.assign(S.rec.opts, st.recOpts, { second: Object.assign({}, S.rec.opts.second, st.recOpts.second || {}) });
   if (st.mc) Object.assign(S.mc, { inputs: st.mc.inputs || [], withRecord: !!st.mc.withRecord });
   if (st.buses) for (const b of Object.keys(S.buses)) if (st.buses[b]) Object.assign(S.buses[b], st.buses[b]);
   S.listen = st.listen || 'M';
@@ -111,8 +113,10 @@ export async function deleteProject(name) { await fetch('/api/project?name=' + e
 let lastSaved = '', saveTimer = 0;
 export function startAutosave() {
   bus.on('change', () => {
-    clearTimeout(saveTimer);
+    // the studio reports changes all the time (meters, clocks), so wait at most 1.5 s instead of for a quiet moment
+    if (saveTimer) return;
     saveTimer = setTimeout(async () => {
+      saveTimer = 0;
       const ser = serialize();
       const sig = JSON.stringify(ser.inputs) + JSON.stringify(ser.settings);
       if (sig === lastSaved) return;

@@ -51,44 +51,60 @@ function sendChunk(ch, ok = () => true) {
 }
 
 /* ---------- recording ---------- */
-const recRT = { mr: null, chunks: null, mime: '' };
-export function startRecord() {
-  if (recRT.mr) return;
-  if (typeof MediaRecorder === 'undefined') { toast('Recording is not supported in this browser.'); return; }
-  const toServer = S.rec.mode === 'server' && link && link.open;
-  const mime = pick(['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,opus', 'video/mp4', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']);
-  const vbits = S.W >= 1920 ? 12e6 : 8e6;
-  try {
-    const src = { video: S.rec.video || 'pgm', audio: S.rec.audio || 'M' };
-    if (toServer) {
-      recRT.mr = recorder(2, mime, vbits, sendChunk(2), src);
-      link.send({ t: 'record-start', opts: { ext: mime.includes('mp4') ? 'mp4' : 'webm' } });
-    } else {
-      recRT.chunks = [];
-      recRT.mr = recorder(2, mime, vbits, async b => { recRT.chunks.push(b); }, src);
-      S.rec = Object.assign(S.rec, { state: 'live', t0: Date.now(), msg: 'Recording in the browser' });
-    }
-  } catch (e) { recRT.mr = null; toast('Recording could not start: ' + e.message); return; }
-  recRT.mime = recRT.mr.mimeType || mime;
-  recRT.mr.onstop = () => {
-    if (toServer) setTimeout(() => link && link.send({ t: 'record-stop' }), 400);
-    else {
-      const type = recRT.mime || 'video/webm';
-      const blob = new Blob(recRT.chunks, { type });
-      recRT.chunks = null;
-      download(blob, `tally-${stamp()}.${type.includes('mp4') ? 'mp4' : 'webm'}`);
-      S.rec = Object.assign(S.rec, { state: 'off', msg: 'Recording downloaded' });
-      changed();
-    }
-    recRT.mr = null;
-  };
-  recRT.mr.start(1000);
-  if (S.mc.withRecord && toServer) startMulti();
-  if (!toServer) changed();
+// One or two files at once (main and second), each with its own recorder and data channel. The server cuts them into parts
+// afterwards if asked: starting another encoder during a show would freeze the picture for a moment.
+const REC = { on: false, server: false, segs: [], base: '', ch: 41, open: 0 };
+export const recMbps = o => +o.mbps || (((+o.size || S.H) >= 1080) ? 12 : (+o.size || S.H) >= 720 ? 8 : 4);
+const cleanBase = n => String(n || '').replace(/[^\w\- ]/g, '_').trim().slice(0, 40) || 'tally';
+// a smaller or larger copy of program or vertical, redrawn every frame
+function sizedTracks(video, size) {
+  if (video === 'vertical') videoTracks('vertical');
+  const src = video === 'vertical' ? vertical.cv : R.pgm;
+  if (!size || size === src.height) return { tracks: videoTracks(video) };
+  const cv = document.createElement('canvas'); cv.height = size; cv.width = Math.round(size * src.width / src.height / 2) * 2;
+  cv._x = cv.getContext('2d', { alpha: false }); cv._src = () => (video === 'vertical' ? vertical.cv : R.pgm); cv._x.drawImage(src, 0, 0, cv.width, cv.height);
+  return { cv, tracks: cv.captureStream(S.fps).getVideoTracks() };
 }
-export function stopRecord() { if (recRT.mr && recRT.mr.state !== 'inactive') recRT.mr.stop(); if (S.mc.withRecord) stopMulti(); }
-export function toggleRecord() { recRT.mr ? stopRecord() : startRecord(); }
-export const recording = () => !!recRT.mr;
+export function frameRecord() { for (const s of REC.segs) if (s.cv) s.cv._x.drawImage(s.cv._src(), 0, 0, s.cv.width, s.cv.height); }
+function openSeg(second) {
+  const o = S.rec.opts, q = second ? o.second : o, server = REC.server;
+  const mime = pick(['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,opus', 'video/mp4', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']);
+  const v = sizedTracks(second ? q.video : S.rec.video || 'pgm', +q.size || 0), au = busStream((second ? q.audio : S.rec.audio) || 'M');
+  const mr = new MediaRecorder(new MediaStream([...v.tracks, ...(au ? au.getAudioTracks() : [])]), { mimeType: mime, videoBitsPerSecond: recMbps(q) * 1e6, audioBitsPerSecond: (o.abit || 192) * 1000, videoKeyFrameIntervalDuration: 2000 });
+  const type = mr.mimeType || mime, ext = type.includes('mp4') ? 'mp4' : 'webm', ch = REC.ch; REC.ch = REC.ch >= 72 ? 41 : REC.ch + 1;
+  const name = REC.base + (second ? '-second' : '');
+  const seg = { mr, cv: v.cv, second, chunks: [] }, send = sendChunk(ch); let chain = Promise.resolve();
+  if (server) link.send({ t: 'record-start', opts: { ch, ext, name, abit: o.abit || 192, wav: !!o.wav && !second, split: +o.split || 0 } });
+  mr.ondataavailable = e => { if (!e.data || !e.data.size) return; if (server) { const b = e.data; chain = chain.then(() => send(b)).catch(() => { }); } else seg.chunks.push(e.data); };
+  mr.onstop = async () => {
+    if (v.cv) v.tracks.forEach(t => t.stop());
+    if (server) { await chain; if (link) link.send({ t: 'record-stop', ch }); }
+    else { download(new Blob(seg.chunks, { type }), `${name}.${ext}`); seg.chunks = []; }
+    if (--REC.open === 0 && !REC.on && !server) { S.rec.state = 'off'; S.rec.msg = 'Recording downloaded'; changed(); }
+  };
+  mr.start(1000); REC.open++; REC.segs.push(seg);
+}
+export function startRecord() {
+  if (REC.on) return;
+  if (typeof MediaRecorder === 'undefined') { toast('Recording is not supported in this browser.'); return; }
+  REC.server = !!(S.rec.mode === 'server' && link && link.open);
+  REC.base = `${cleanBase(S.rec.opts.name)}-${stamp()}`; REC.segs = []; REC.on = true;
+  S.rec = Object.assign(S.rec, { t0: Date.now(), msg: REC.server ? 'Starting' : 'Recording in the browser' }); if (!REC.server) S.rec.state = 'live';
+  try { openSeg(false); if (S.rec.opts.second.on) openSeg(true); }
+  catch (e) { stopRecord(); S.rec.state = 'off'; toast('Recording could not start: ' + e.message); return; }
+  if (S.mc.withRecord && REC.server) startMulti();
+  changed();
+}
+export function stopRecord() {
+  if (!REC.on) return;
+  REC.on = false;
+  for (const s of REC.segs) if (s.mr.state !== 'inactive') s.mr.stop();
+  REC.segs = [];
+  if (S.mc.withRecord) stopMulti();
+  changed();
+}
+export function toggleRecord() { REC.on ? stopRecord() : startRecord(); }
+export const recording = () => REC.on;
 
 /* ---------- streaming ---------- */
 const strRT = { mr: null, gen: 0 };
@@ -106,6 +122,11 @@ export function saveStreamSettings(s) {
   if (s.remember) localStorage.setItem(DEST_KEY, JSON.stringify(s));
   else localStorage.setItem(DEST_KEY, JSON.stringify(Object.assign({}, s, { dests: s.dests.map(d => ({ url: d.url, key: '' })) })));
 }
+/* named stream set-ups; keys are left out when "Remember stream keys" is off */
+const PROF_KEY = 'tally-stream-profiles';
+export function streamProfiles() { try { const o = JSON.parse(localStorage.getItem(PROF_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+export function saveStreamProfile(name, s) { const o = streamProfiles(); o[name] = s.remember ? s : Object.assign({}, s, { dests: s.dests.map(d => ({ url: d.url, key: '' })) }); localStorage.setItem(PROF_KEY, JSON.stringify(o)); }
+export function deleteStreamProfile(name) { const o = streamProfiles(); delete o[name]; localStorage.setItem(PROF_KEY, JSON.stringify(o)); }
 export function joinUrl(d) {
   const url = String(d.url || '').trim(), key = String(d.key || '').trim();
   if (!url) return '';
@@ -321,7 +342,7 @@ export function onOutStatus(m) {
     if ((m.state === 'error' || m.state === 'stopped') && (strRT.mr || AQ.settings)) { dropRecorder(); endAuto(); }
     if (m.state === 'error') toast(m.msg, 9000);
   } else if (m.kind === 'record') {
-    S.rec = Object.assign(S.rec, { state: m.state === 'saving' || m.state === 'saved' ? (recRT.mr ? 'live' : 'off') : m.state, msg: m.msg || '', t0: m.t0 || S.rec.t0, file: m.file || S.rec.file });
+    S.rec = Object.assign(S.rec, { state: m.state === 'saving' || m.state === 'saved' ? (REC.on ? 'live' : 'off') : m.state, msg: m.msg || '', t0: m.t0 || S.rec.t0, file: m.file || S.rec.file });
     if (m.state === 'saved') toast(m.msg + ' in the recordings folder.', 6000);
     if (m.state === 'error') { toast(m.msg, 8000); stopRecord(); }
   }

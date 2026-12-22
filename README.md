@@ -43,6 +43,26 @@ Press **C**, click **Canvas** at the top, or click **Edit** above Preview. Choos
 
 Changes are live, so a red label warns you when the thing you are editing is on air. Ctrl+Z undoes, Ctrl+Y redoes, arrow keys nudge.
 
+## Adding inputs
+
+**Add input** (or **A**) lists every kind of input on the left, with a search box. The right side shows what you can add: files already in your media folder, colours, or the title designs.
+
+- **Title designs:** 25 ready-made lower thirds, tickers, scoreboards, timers, full-screen cards and social graphics, plus two blank ones. **Add** uses one as it is; **Add and edit** opens it on the canvas.
+- **Video delay:** program or another input, 0.5 to 60 seconds late. The frames are kept as compressed video, encoded by the graphics chip where possible, so a long delay needs little memory. An input's sound can be delayed with it; program is delayed without sound, because its own sound would come back into the mix.
+- **Photo slideshow:** many photos with a crossfade, a slow zoom, seconds per photo, shuffle, and Play, Prev and Next on the tile.
+
+## Drawing on the picture
+
+Press **D** or click **Draw**, then draw on Program with a pen, highlighter, line, arrow, circle or box. Drawings are part of the recording and the stream. **Ctrl+Z** undoes, **Delete** clears and **Esc** finishes. They can fade away by themselves, or clear when another input goes on air.
+
+## Recording options
+
+The cog next to **Record** sets the quality, size, sound quality and file name. It can also:
+
+- save the sound as a WAV file for editing;
+- record a second file at the same time, for example the vertical picture;
+- cut a recording into files of 5 to 60 minutes. The show is recorded in one go and cut when you stop, so nothing is missing between files. The disk needs room for the recording twice while it's cut.
+
 ## Features
 - **Inputs:** camera, screen share, video, playlist, image, audio file, titles (lower third, ticker, scoreboard, countdown, headline), multi-layer scenes, colour, bars, clock, mic, remote guest, instant replay, and **network streams** (SRT, RTSP, RTMP, HLS, UDP, pulled through FFmpeg).
 - **Switching:** click for preview, double-click to cut, Cut/Auto, T-bar, next transition, 4 quick-play transitions, a GO button on each input. Transitions: Mix, Dip, Wipe (9 patterns), Push, Slide, V slide, Zoom, Fly, Cross zoom, Fly rotate, Cube, Cube zoom, Merge, Alpha fade, Stinger.

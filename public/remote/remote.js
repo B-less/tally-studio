@@ -274,14 +274,14 @@ function render() {
     if (vs !== vSig) {
       vSig = vs;
       $('#vList').innerHTML = vids.length ? vids.map(i => `<div class="tcard" data-n="${i.n}"><h3>${i.n}. ${esc(i.name)} <small data-r="time"></small></h3><div class="prog"><i></i></div>
-        <div class="keys c4"><button class="k" data-a="play">Play</button><button class="k" data-a="restart">Restart</button><button class="k" data-a="loop">Loop</button>${i.type === 'list' ? '<button class="k" data-a="next">Next</button>' : '<span></span>'}</div>
+        <div class="keys c4"><button class="k" data-a="play">Play</button><button class="k" data-a="restart">Restart</button><button class="k" data-a="loop">Loop</button>${['list', 'photos'].includes(i.type) ? '<button class="k" data-a="next">Next</button>' : '<span></span>'}</div>
         <div class="keys c2"><button class="k" data-a="pvw">Preview</button><button class="k" data-a="cut">Cut to program</button></div></div>`).join('') : '<div class="tcard"><p class="hint">No video or playlist inputs.</p></div>';
     }
     vids.forEach(i => {
       const c = $(`#vList [data-n="${i.n}"]`); if (!c) return;
       const m = i.media;
       c.querySelector('.prog i').style.width = (m.dur ? m.pos / m.dur * 100 : 0).toFixed(1) + '%';
-      c.querySelector('[data-r=time]').textContent = m.dur ? `${fmtT(m.pos)} / ${fmtT(m.dur)}${m.items ? ` · ${m.item}/${m.items}` : ''}` : '';
+      c.querySelector('[data-r=time]').textContent = m.dur ? `${fmtT(m.pos)} / ${fmtT(m.dur)}${m.items ? ` · ${m.item}/${m.items}` : ''}` : m.items ? `${m.item} / ${m.items}` : '';
       const pb = c.querySelector('[data-a=play]'); pb.textContent = m.playing ? 'Pause' : 'Play'; lit(pb, 'green', m.playing);
       lit(c.querySelector('[data-a=loop]'), 'amber', m.loop);
     });

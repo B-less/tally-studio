@@ -5,9 +5,10 @@ import { $, esc, clamp, changed, upload, fmtTime } from './util.js';
 import { R, drawSource, drawOverlay, pipRect } from './render.js';
 import { newItem, fromTemplate, boxOf, colorOf, itemText, FONTS, FIELDS, AUTO, ITEM_TYPES } from './design.js';
 import { ovlAssign } from './switcher.js';
+import { delayFrame } from './delay.js';
 
 const W = 1280, H = 720, MX = 70, MY = 50; // page size, and the margin shown around it
-const PIC = ['camera', 'screen', 'video', 'list', 'image', 'guest', 'netstream'];
+const PIC = ['camera', 'screen', 'video', 'list', 'image', 'guest', 'netstream', 'photos', 'delay'];
 const clone = o => JSON.parse(JSON.stringify(o));
 const rad = a => a * Math.PI / 180;
 const rot2 = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
@@ -32,12 +33,12 @@ function items(inp) {
 const drawT = inp => (inp.title.template === 'canvas' ? inp.title : Object.assign(Object.create(inp.title), { items: items(inp) }));
 
 function picGeom(inp) {
-  const el = inp.type === 'image' ? inp.rt.el : videoEl(inp);
-  const sw = el ? el.naturalWidth || el.videoWidth || 0 : 0, sh = el ? el.naturalHeight || el.videoHeight || 0 : 0;
+  const el = ['image', 'photos'].includes(inp.type) ? inp.rt.el : inp.type === 'delay' ? delayFrame(inp) : videoEl(inp);
+  const sw = el ? el.naturalWidth || el.videoWidth || el.displayWidth || 0 : 0, sh = el ? el.naturalHeight || el.videoHeight || el.displayHeight || 0 : 0;
   if (!sw || !sh) return null;
   const c = inp.crop, r = ((inp.rot || 0) % 360 + 360) % 360, side = r === 90 || r === 270;
   const cw = sw * (1 - c.l - c.r), ch = sh * (1 - c.t - c.b), a = side ? ch / cw : cw / ch;
-  const cover = inp.type === 'camera' || inp.type === 'guest';
+  const cover = inp.type === 'camera' || inp.type === 'guest' || (inp.type === 'photos' && inp.show.fit === 'cover');
   let bw, bh; if (cover === (a > W / H)) { bh = H; bw = H * a; } else { bw = W; bh = W / a; }
   return { bw, bh };
 }

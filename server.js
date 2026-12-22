@@ -289,7 +289,7 @@ function onClient(c) {
     if (c.role !== 'studio' || !buf.length) return;
     const ch = buf[0], data = buf.subarray(1);
     if (ch === 1 && outs.stream) { const st = outs.stream; if (st.proc) { try { st.proc.stdin.write(data); } catch { } } else if (st.pending.length < 400) st.pending.push(Buffer.from(data)); }
-    else if (ch === 2 && outs.record) { outs.record.ws.write(data); outs.record.bytes += data.length; }
+    else if (ch >= 41 && outs.record && outs.record.files.has(ch)) { const r = outs.record.files.get(ch); r.ws.write(data); r.bytes += data.length; }
     else if (ch >= 10 && outs.mc && outs.mc.has(ch)) { const r = outs.mc.get(ch); r.ws.write(data); r.bytes += data.length; }
   };
   c.onClose = () => {
@@ -353,7 +353,7 @@ function studioMsg(c, m) {
     case 'stream-start': startStream(m.opts || {}); break;
     case 'stream-stop': stopStream(); break;
     case 'record-start': startRecord(m.opts || {}); break;
-    case 'record-stop': stopRecord(); break;
+    case 'record-stop': stopRecord(m.ch == null ? null : +m.ch); break;
     case 'mc-start': startMulti(m.tracks || []); break;
     case 'mc-stop': stopMulti(); break;
   }
@@ -486,43 +486,29 @@ function retireStream(s) {
     setTimeout(() => { try { s.proc.kill(); } catch { } }, 4000).unref();
   }
 }
+// Each file has its own channel (41-72), so a second recording can run alongside the main one.
 function startRecord(o) {
-  if (outs.record) stopRecord();
-  const ext = o.ext === 'mp4' ? 'mp4' : 'webm';
-  const base = 'tally-' + stamp();
-  const file = path.join(DIRS.rec, base + (ext === 'mp4' ? '.src.mp4' : '.webm'));
-  const ws = fs.createWriteStream(file);
-  const r = { file, ws, base, ext, bytes: 0, t0: Date.now() };
+  const ch = clampInt(o.ch, 41, 72, 41), ext = o.ext === 'mp4' ? 'mp4' : 'webm';
+  const rec = outs.record || (outs.record = { files: new Map(), t0: Date.now(), saved: [] });
+  let base = cleanName(o.name || 'tally-' + stamp(), 'tally').replace(/\.[^.]*$/, ''), k = 1; const first = base;
+  while (['.mp4', '.webm', '.src.mp4', '.src.webm'].some(x => fs.existsSync(path.join(DIRS.rec, base + x)))) base = `${first}-${k++}`;
+  const file = path.join(DIRS.rec, base + '.src.' + ext), ws = fs.createWriteStream(file);
   ws.on('error', e => outStatus('record', 'error', 'Could not write the recording: ' + e.message));
-  outs.record = r;
-  outStatus('record', 'live', 'Recording to ' + path.basename(DIRS.rec) + '/' + base, { t0: r.t0 });
+  rec.files.set(ch, { file, ws, base, ext, bytes: 0, abit: clampInt(o.abit, 64, 320, 192), wav: !!o.wav, split: Math.min(600, Math.max(0, +o.split || 0)), copyWebm: true });
+  outStatus('record', 'live', 'Recording to ' + path.basename(DIRS.rec) + '/' + base, { t0: rec.t0 });
 }
-function stopRecord() {
-  const r = outs.record; if (!r) return;
-  outs.record = null;
-  r.ws.end(() => {
-    const finalRaw = r.ext === 'mp4' ? path.join(DIRS.rec, r.base + '.mp4') : r.file;
-    if (!FF.ok || cfg.remux === false) {
-      if (r.ext === 'mp4') try { fs.renameSync(r.file, finalRaw); } catch { }
-      return outStatus('record', 'saved', 'Saved ' + path.basename(finalRaw), { file: '/recordings/' + encodeURIComponent(path.basename(finalRaw)) });
-    }
-    outStatus('record', 'saving', 'Finishing the file');
-    const out = path.join(DIRS.rec, r.base + '.mp4');
-    const tmpOut = path.join(DIRS.rec, r.base + '.tmp.mp4');
-    const p = spawn(FF.bin, ['-hide_banner', '-loglevel', 'error', '-y', '-fflags', '+genpts', '-i', r.file,
-      '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmpOut], { windowsHide: true });
-    p.on('error', () => { });
-    p.on('exit', code => {
-      if (code === 0) {
-        try { fs.renameSync(tmpOut, out); fs.unlinkSync(r.file); } catch { }
-        outStatus('record', 'saved', 'Saved ' + path.basename(out), { file: '/recordings/' + encodeURIComponent(path.basename(out)) });
-      } else {
-        try { fs.unlinkSync(tmpOut); } catch { }
-        if (r.ext === 'mp4') try { fs.renameSync(r.file, finalRaw); } catch { }
-        outStatus('record', 'saved', 'Saved ' + path.basename(finalRaw), { file: '/recordings/' + encodeURIComponent(path.basename(finalRaw)) });
-      }
-    });
-  });
+// one file, or all of them when no channel is given
+async function stopRecord(ch) {
+  const rec = outs.record; if (!rec) return;
+  const list = ch == null ? [...rec.files.values()] : [rec.files.get(ch)].filter(Boolean);
+  if (ch == null) rec.files.clear(); else rec.files.delete(ch);
+  if (!list.length) return;
+  const last = !rec.files.size;
+  if (last) { outs.record = null; outStatus('record', 'saving', 'Finishing the file'); }
+  rec.pending = (rec.pending || []).concat(list.map(async r => { rec.saved.push(...await finishFile(r, true)); }));
+  await Promise.all(rec.pending);
+  if (last) { const n = rec.saved; outStatus('record', 'saved', n.length === 1 ? 'Saved ' + n[0] : `Saved ${n.length} files`, { file: '/recordings/' + encodeURIComponent(n[0]), files: n }); }
+  else if (outs.record) outStatus('record', 'live', 'Saved ' + rec.saved[rec.saved.length - 1] + ', still recording', { t0: rec.t0 });
 }
 
 /* ---------------- MultiCorder: one file per input ---------------- */
@@ -543,8 +529,24 @@ function startMulti(tracks) {
   outs.mc = map;
   outStatus('mc', 'live', `MultiCorder recording ${map.size} input${map.size === 1 ? '' : 's'}`);
 }
-function finishFile(r) {
-  return new Promise(done => r.ws.end(() => {
+// resolves to the file name (or, with `all`, every file made: the video and its WAV)
+function finishFile(r, all) {
+  const ab = (r.abit || 192) + 'k';
+  return new Promise(done0 => r.ws.end(() => {
+    const done = async name => {
+      if (!all) return done0(name);
+      const names = [name];
+      if (r.split && FF.ok && name.endsWith('.mp4')) {
+        const ok = await run(['-hide_banner', '-loglevel', 'error', '-y', '-i', path.join(DIRS.rec, name), '-map', '0', '-c', 'copy', '-f', 'segment', '-segment_time', String(r.split * 60),
+          '-reset_timestamps', '1', '-segment_start_number', '1', '-segment_format_options', 'movflags=+faststart', path.join(DIRS.rec, r.base.replace(/%/g, '_') + '-part%02d.mp4')]);
+        const parts = fs.readdirSync(DIRS.rec).filter(f => f.startsWith(r.base + '-part') && f.endsWith('.mp4')).sort();
+        if (ok && parts.length > 1) names.splice(0, 1, ...parts);
+        else for (const f of parts) try { fs.unlinkSync(path.join(DIRS.rec, f)); } catch { }
+      }
+      if (r.wav && FF.ok && await run(['-hide_banner', '-loglevel', 'error', '-y', '-i', path.join(DIRS.rec, name), '-vn', '-c:a', 'pcm_s16le', path.join(DIRS.rec, r.base + '.wav')])) names.push(r.base + '.wav');
+      if (names[0] !== name) try { fs.unlinkSync(path.join(DIRS.rec, name)); } catch { }
+      done0(names);
+    };
     const out = path.join(DIRS.rec, r.base + (r.audioOnly ? '.m4a' : '.mp4'));
     if (!FF.ok || cfg.remux === false) {
       const raw = path.join(DIRS.rec, r.base + '.' + r.ext);
@@ -554,7 +556,7 @@ function finishFile(r) {
     const tmp = out.replace(/(\.\w+)$/, '.tmp$1');
     const args = ['-hide_banner', '-loglevel', 'error', '-y', '-fflags', '+genpts', '-i', r.file];
     if (r.audioOnly) args.push('-vn', '-c:a', 'aac', '-b:a', '192k', tmp);
-    else if (r.ext === 'mp4') args.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmp);
+    else if (r.ext === 'mp4' || r.copyWebm) args.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', ab, '-movflags', '+faststart', tmp);
     else args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmp);
     const p = spawn(FF.bin, args, { windowsHide: true });
     p.on('error', () => { });
@@ -567,6 +569,7 @@ function finishFile(r) {
     });
   }));
 }
+const run = args => new Promise(ok => { const p = spawn(FF.bin, args, { windowsHide: true }); p.on('error', () => ok(false)); p.on('exit', c => ok(c === 0)); });
 async function stopMulti() {
   const map = outs.mc; if (!map) return;
   outs.mc = null;

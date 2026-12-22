@@ -64,6 +64,7 @@ export function snapshotState() {
       const o = { n: k + 1, id: i.id, name: i.name, type: i.type, status: i.rt.status || '' };
       if (hasAudio(i)) o.audio = { db: i.audio.db, mute: i.audio.mute, afv: i.audio.afv };
       if (v && ['video', 'list', 'audiofile'].includes(i.type)) o.media = { playing: !v.paused, pos: v.currentTime || 0, dur: isFinite(v.duration) ? v.duration : 0, loop: i.loop, item: i.type === 'list' ? i.list.index + 1 : 0, items: i.type === 'list' ? i.list.items.length : 0 };
+      if (i.type === 'photos') o.media = { playing: i.show.play, pos: 0, dur: 0, loop: i.show.loop, item: i.show.items.length ? i.show.index + 1 : 0, items: i.show.items.length };
       if (i.type === 'title') {
         const T = i.title;
         o.title = { template: T.template, name: T.name, title: T.title, text: T.text, label: T.label, headline: T.headline, sub: T.sub,
