@@ -210,6 +210,9 @@ input.fader::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:15px
 
 @media (max-width:1240px){.dock .k{padding:0 7px;font-size:13.5px;letter-spacing:0}.dock .cog{min-width:24px;padding:0 3px}.dock{gap:6px 8px;padding-left:8px;padding-right:8px}.dgroup{gap:4px}#recBtn,#streamBtn{min-width:62px}.bin-head .hint{visibility:hidden}}
 
+/* short screens: smaller tiles, so a whole tile with its Cut and GO buttons fits; the size slider still applies */
+@media (max-height:760px) and (min-width:901px){.cards{grid-template-columns:repeat(auto-fill,minmax(calc(var(--tile,190px) * .8),1fr))}}
+
 /* ---------- dialogs extras ---------- */
 .typegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .typegrid .k{min-height:58px;white-space:normal;line-height:1.15}
