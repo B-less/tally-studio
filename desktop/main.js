@@ -17,7 +17,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 // Settings, media, recordings and projects: C:\Users\<you>\Tally Studio. Not Documents: Windows' ransomware
 // protection (Controlled folder access) blocks new apps from writing there. If the home folder can't be
-// written either, the app's own AppData folder is used.
+// written either, the app's own AppData folder is used. Set TALLY_DATA to use another folder or disk.
 function writable(dir) {
   try {
     fs.mkdirSync(dir, { recursive: true });
@@ -27,7 +27,7 @@ function writable(dir) {
     return true;
   } catch { return false; }
 }
-const DATA = [path.join(app.getPath('home'), 'Tally Studio'), app.getPath('userData')].find(writable) || app.getPath('userData');
+const DATA = [process.env.TALLY_DATA, path.join(app.getPath('home'), 'Tally Studio'), app.getPath('userData')].filter(Boolean).find(writable) || app.getPath('userData');
 process.env.TALLY_EMBED = '1';
 process.env.TALLY_DATA = DATA;
 

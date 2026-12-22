@@ -7,7 +7,7 @@ The hardware-style **Tally Switcher** is a separate app (in the `TallySwitcher` 
 ## Start
 Install with `TallyStudio-Setup-1.3.0.exe`, or run `TallyStudio-Portable-1.3.0.exe` without installing. Then open **Tally Studio** from the Start menu or the desktop. It is a normal Windows app: one window with the studio, menus, and its own windows for External output, multiview and the vertical output. Closing the window stops the studio (it asks first if you are recording or streaming).
 
-- **Your files:** settings (`config.json`), media, recordings and projects are kept in `C:\Users\<you>\Tally Studio`. **File** opens each folder.
+- **Your files:** settings (`config.json`), media, recordings and projects are kept in `C:\Users\<you>\Tally Studio`. **File** opens each folder. To keep them on another disk, set the Windows environment variable `TALLY_DATA` to a folder there and restart the app.
 - **Phones and tablets:** **Connect > Phones, Tablets and Switchers** shows the addresses. If Windows Firewall would block phones (it does when your Wi-Fi is set to Public), Tally Studio offers to allow them when it starts; you can also use **Connect > Allow Phones Through Windows Firewall**. The rule is for Tally Studio's ports (8088 and 8443), only from your own network, so it keeps working for the portable app, which runs from a new folder every time.
 - **Screen share** opens a picker for a whole screen (with its sound) or one window.
 
