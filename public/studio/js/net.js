@@ -1,5 +1,5 @@
 // Link to the server: remote commands, state publishing, thumbnails, levels, tally, remote guests (WebRTC).
-import { titleParts } from './design.js';
+import { titleParts, liveParts, tickerOn } from './design.js';
 import { connect } from '/shared/link.js';
 import { runningNames } from './automation.js';
 import { S, getInput, inputNum, tally, newInput, videoEl } from './state.js';
@@ -69,7 +69,8 @@ export function snapshotState() {
         const T = i.title;
         o.title = { template: T.template, name: T.name, title: T.title, text: T.text, label: T.label, headline: T.headline, sub: T.sub,
           teamA: T.teamA, teamB: T.teamB, scoreA: T.scoreA, scoreB: T.scoreB, period: T.period, cdLabel: T.cdLabel,
-          ...(T.template === 'canvas' ? { parts: titleParts(T) } : {}), cd: { dur: T.cd.dur, run: T.cd.run, left: Math.ceil(cdLeft(T)) } };
+          parts: titleParts(T), live: Object.fromEntries(liveParts(T).map(p => [p.key, p.kind === 'timer' ? { run: p.cd.run, dur: p.cd.dur, left: Math.ceil(cdLeft(p)) } : { run: tickerOn(p.h) }])),
+          ...(T.template === 'canvas' ? Object.fromEntries(T.items.filter(q => q.type === 'ticker' && !q.bind).map(q => [q.id, q.text])) : {}), cd: { dur: T.cd.dur, run: T.cd.run, left: Math.ceil(cdLeft(T)) } };
       }
       if (i.type === 'guest') o.guest = !!i.rt.guestId;
       return o;

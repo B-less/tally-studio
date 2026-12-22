@@ -128,8 +128,9 @@ $('#tList').addEventListener('click', e => {
   else if (a === 'sb+') cmd('ScoreAdd', { Input: n, Team: 'B', Value: 1 });
   else if (a === 'sb-') cmd('ScoreAdd', { Input: n, Team: 'B', Value: -1 });
   else if (a === 'sreset') cmd('ScoreReset', { Input: n });
-  else if (a === 'cd') cmd('CountdownToggle', { Input: n });
-  else if (a === 'cdr') cmd('CountdownReset', { Input: n });
+  else if (a === 'cd') cmd('CountdownToggle', { Input: n, Part: b.dataset.p });
+  else if (a === 'cdr') cmd('CountdownReset', { Input: n, Part: b.dataset.p });
+  else if (a === 'tk') cmd('Ticker', { Input: n, Part: b.dataset.p });
   else if (a === 'pvw') cmd('Preview', { Input: n });
 });
 $('#tList').addEventListener('input', e => { if (e.target.dataset.f) e.target.dataset.dirty = '1'; });
@@ -250,10 +251,12 @@ function render() {
       tSig = ts;
       $('#tList').innerHTML = titles.length ? titles.map(i => {
         const T = i.title;
-        const fields = ((T.parts && T.parts.fields) || FIELDS[T.template] || []).map(([f, l]) => `<label class="lf">${l} ${f === 'text' ? `<textarea data-f="${f}"></textarea>` : `<input type="text" data-f="${f}">`}</label>`).join('');
+        const fields = ((T.parts && T.parts.fields) || FIELDS[T.template] || []).map(([f, l, area]) => `<label class="lf">${esc(l)} ${area || f === 'text' ? `<textarea data-f="${f}"></textarea>` : `<input type="text" data-f="${f}">`}</label>`).join('');
         const score = T.template === 'score' || (T.parts && T.parts.score) ? `<div class="score"><div><b data-r="teamA"></b><span class="big2" data-r="scoreA"></span><div class="keys c2"><button class="k" data-a="sa+">+1</button><button class="k" data-a="sa-">−1</button></div></div>
           <div><b data-r="teamB"></b><span class="big2" data-r="scoreB"></span><div class="keys c2"><button class="k" data-a="sb+">+1</button><button class="k" data-a="sb-">−1</button></div></div></div>` : '';
-        const cd = T.template === 'countdown' || T.template === 'score' || (T.parts && T.parts.cd) ? `<div class="big2" data-r="cd"></div><div class="keys c3"><button class="k" data-a="cd">Start</button><button class="k" data-a="cdr">Reset</button>${T.template === 'score' ? '<button class="k" data-a="sreset">Reset score</button>' : '<span></span>'}</div>` : '';
+        const P = T.parts || {}, tm = P.timers || [], tk = P.tickers || [];
+        const cd = tm.map(([k, nm], x) => `${tm.length > 1 ? `<small>${esc(nm)}</small>` : ''}<div class="big2" data-lt="${k}"></div><div class="keys c3"><button class="k" data-a="cd" data-p="${k}">Start</button><button class="k" data-a="cdr" data-p="${k}">Reset</button>${score && !x ? '<button class="k" data-a="sreset">Reset score</button>' : '<span></span>'}</div>`).join('')
+          + tk.map(([k, nm]) => `<div class="keys c2"><button class="k" data-a="tk" data-p="${k}" data-nm="${esc(tk.length > 1 ? nm : 'ticker')}"></button><span></span></div>`).join('');
         return `<div class="tcard" data-n="${i.n}"><h3>${i.n}. ${esc(i.name)} <small>${esc(T.template === 'canvas' ? 'free design' : T.template)}</small></h3>${score}${cd}
           ${fields ? `<div class="lcd">${fields}</div><div class="keys c2"><button class="k green" data-a="update">Update text</button><button class="k" data-a="pvw">Preview</button></div>` : ''}
           <div class="keys c4">${[1, 2, 3, 4].map(c => `<button class="k" data-a="ovl${c}">Ovl ${c}</button>`).join('')}</div></div>`;
@@ -262,8 +265,11 @@ function render() {
     titles.forEach(i => {
       const c = $(`#tList [data-n="${i.n}"]`); if (!c) return;
       c.querySelectorAll('[data-f]').forEach(inp => { if (!inp.dataset.dirty && document.activeElement !== inp) inp.value = i.title[inp.dataset.f] ?? ''; });
-      c.querySelectorAll('[data-r]').forEach(el => { const k = el.dataset.r; el.textContent = k === 'cd' ? fmtT(i.title.cd.left) : i.title[k]; });
-      const b = c.querySelector('[data-a=cd]'); if (b) { b.textContent = i.title.cd.run ? 'Stop' : 'Start'; lit(b, 'green', i.title.cd.run); }
+      c.querySelectorAll('[data-r]').forEach(el => { const k = el.dataset.r; el.textContent = i.title[k]; });
+      const L = i.title.live || {};
+      c.querySelectorAll('[data-lt]').forEach(el => { const q = L[el.dataset.lt]; if (q) el.textContent = fmtT(q.left); });
+      c.querySelectorAll('[data-a=cd]').forEach(b => { const on = !!(L[b.dataset.p] || {}).run; b.textContent = on ? 'Stop' : 'Start'; lit(b, 'green', on); });
+      c.querySelectorAll('[data-a=tk]').forEach(b => { const on = (L[b.dataset.p] || {}).run !== false; b.textContent = (on ? 'Pause ' : 'Run ') + b.dataset.nm; lit(b, 'amber', !on); });
       c.querySelectorAll('[data-a^=ovl]').forEach(btn => { const ch = +btn.dataset.a.slice(3) - 1; lit(btn, 'red', st.ovl[ch].onAir && st.ovl[ch].input === i.n); });
     });
   }

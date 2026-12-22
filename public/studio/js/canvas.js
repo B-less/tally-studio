@@ -3,7 +3,7 @@
 import { S, TYPES, LAYOUTS, MAX_LAYERS, sceneRects, getInput, inputNum, videoEl, newInput, tally } from './state.js';
 import { $, esc, clamp, changed, upload, fmtTime } from './util.js';
 import { R, drawSource, drawOverlay, pipRect } from './render.js';
-import { newItem, fromTemplate, boxOf, colorOf, itemText, FONTS, FIELDS, AUTO, ITEM_TYPES } from './design.js';
+import { newItem, fromTemplate, boxOf, colorOf, itemText, FONTS, FIELDS, AUTO, ITEM_TYPES, cdOf, cdRun, cdReset, cdSet, parseTime, tickerRun, tickerOn } from './design.js';
 import { ovlAssign } from './switcher.js';
 import { delayFrame } from './delay.js';
 
@@ -68,7 +68,7 @@ const chosen = () => objects().filter(o => sel.has(o.id));
 function grab() {
   const i = target();
   switch (kindOf()) {
-    case 'title': { const T = clone(i.title); delete T.cd; delete T.scoreA; delete T.scoreB; return { id: tid, title: T }; } // live scores and clocks are never rolled back
+    case 'title': { const T = clone(i.title); delete T.cd; delete T.tk; delete T.scoreA; delete T.scoreB; return { id: tid, title: T }; } // live scores and clocks are never rolled back
     case 'scene': return { id: tid, scene: clone({ layout: i.layout, layers: i.layers, rects: i.rects, bg: i.bg }) };
     case 'ovl': return { id: tid, ovl: S.ovl.map(o => ({ layout: o.layout, pos: o.pos, x: o.x, y: o.y, size: o.size, border: o.border })) };
     default: return i ? { id: tid, pic: clone({ name: i.name, color: i.color, zoom: i.zoom, panX: i.panX, panY: i.panY, rot: i.rot, flipH: i.flipH, flipV: i.flipV, crop: i.crop, cc: i.cc }) } : null;
@@ -78,7 +78,11 @@ function put(s) {
   if (s.id !== tid) { tid = s.id; sel.clear(); fillTargets(); }
   const i = target();
   if (s.ovl) s.ovl.forEach((o, n) => Object.assign(S.ovl[n], o));
-  else if (i) Object.assign(i, s.pic || s.scene || {}), s.title && Object.assign(i.title, s.title);
+  else if (i) {
+    const now = new Map((s.title && i.title.items || []).map(q => [q.id, q]));
+    if (s.title) for (const q of s.title.items || []) { const n = now.get(q.id); if (n && n.cd && q.cd) q.cd = n.cd; if (n && n.tk) q.tk = n.tk; }
+    Object.assign(i, s.pic || s.scene || {}); if (s.title) Object.assign(i.title, s.title);
+  }
   cache = null; structural();
 }
 // call before every change; repeated changes to the same thing within a second are one undo step
@@ -100,6 +104,9 @@ function structural() { listSig = ''; const ids = new Set(objects().map(o => o.i
 function select(ids) { sel = new Set(ids); listSig = ''; props(); buttons(); }
 
 /* ---------- actions ---------- */
+const freeName = n => { const used = new Set(items(target()).map(q => q.name)); let k = 1, s = n; while (used.has(s)) s = `${n} ${++k}`; return s; };
+// the first timer uses the title's own time; the next ones each get their own
+const newTimer = () => ({ name: freeName('Timer'), ...(items(target()).some(q => /timer/.test(q.bind || '')) ? { cd: { dur: 300, left: 300, run: false, t0: 0 } } : {}) });
 function add(type, p = {}) {
   const i = target(); if (kindOf() !== 'title') return;
   begin();
@@ -334,7 +341,14 @@ function titleFields(o, T) {
     f.push(F('head', 'Text'), F('select', 'Shows', ...v('bind', ''), { opts: { '': 'Fixed text', ...FIELDS, ...(it.type === 'text' ? AUTO : {}) }, rebuild: true }));
     if (!it.bind) f.push(F('area', 'Text', ...v('text', ''), { main: true }));
     else if (FIELDS[it.bind]) f.push(F(it.bind.startsWith('score') ? 'number' : 'area', FIELDS[it.bind], () => T[it.bind], x => { T[it.bind] = x; }, { main: true, note: 'Can also be changed from the controller and the API.' }));
-    if (/timer/.test(it.bind)) f.push(F('text', 'Timer length', () => fmtTime(T.cd.dur), x => { const p = x.split(':').map(Number); if (p.some(isNaN)) return; const s = p.reduce((a, b) => a * 60 + b, 0); if (s > 0) { T.cd.dur = s; if (!T.cd.run) T.cd.left = s; } }));
+    if (/timer/.test(it.bind)) {
+      const c = () => cdOf(it, T);
+      f.push(F('text', 'Countdown time', () => fmtTime(c().dur), x => { const s = parseTime(x); if (s) cdSet(c(), s); }, { ph: 'mm:ss' }),
+        F('row', '', null, null, { items: [F('btn', 'Start', null, () => { cdRun(c(), !c().run); changed(); sync(); }, { text: () => (c().run ? 'Stop' : 'Start') }), F('btn', 'Reset', null, () => { cdReset(c()); changed(); sync(); })] }),
+        F('check', 'Runs on its own, apart from other timers', () => !!it.cd, x => { if (x) it.cd = { dur: T.cd.dur, left: T.cd.dur, run: false, t0: 0 }; else delete it.cd; }, { rebuild: true }),
+        F('note', 'Start and Reset are also on the input tile, in its settings and on the controller.'));
+    }
+    if (it.type === 'ticker') { const h = () => (it.bind === 'text' ? T : it); f.push(F('btn', 'Pause', null, () => { tickerRun(h(), !tickerOn(h())); changed(); sync(); }, { text: () => (tickerOn(h()) ? 'Pause ticker' : 'Run ticker') })); }
     if (it.bind === 'clock') f.push(F('select', 'Format', ...v('fmt', 'hms'), { opts: { hms: '24-hour with seconds', hm: '24-hour', 12: '12-hour' } }));
     f.push(F('select', 'Font', ...v('font', 'cond'), { opts: Object.fromEntries(Object.entries(FONTS).map(([n, a]) => [n, a[0]])) }),
       F('row', '', null, null, { items: [num('Size', ...v('size', 40), { min: 6, max: 600 }), F('select', 'Weight', () => String(it.weight || 500), x => { it.weight = +x; }, { opts: { 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold' } })] }), F('color', 'Colour', ...col('color')));
@@ -408,7 +422,7 @@ function props() {
   const tag = f => [...sel].join() + f.label;
   box.querySelectorAll('[data-n]').forEach(el => {
     const f = all[+el.dataset.n];
-    if (f.type === 'btn') { el.addEventListener('click', () => f.set()); return; }
+    if (f.type === 'btn') { el.addEventListener('click', () => f.set()); if (f.text) propSync.push({ el, f }); return; }
     const apply = v => { if (!f.noUndo) begin(tag(f)); f.set(v); if (f.rebuild) { const lb = f.label; structural(); const again = [...box.querySelectorAll('[data-n]')].find(x => x.closest('label,.cvf') && x.closest('label,.cvf').textContent.trim().startsWith(lb)); if (again) again.focus(); } else { changed(); listSig = ''; } };
     if (f.type === 'seg') el.addEventListener('click', () => { apply(el.dataset.v); sync(); });
     else if (f.type === 'image') el.addEventListener('change', () => { const m = lib.find(q => q.url === el.value); if (m) apply(m); });
@@ -429,6 +443,7 @@ function props() {
 }
 function sync() {
   for (const { el, f } of propSync) {
+    if (f.type === 'btn') { if (el.textContent !== f.text()) el.textContent = f.text(); continue; }
     if (f.type === 'seg') { const on = f.get() === el.dataset.v; el.classList.toggle('on', on); el.setAttribute('aria-pressed', on); continue; }
     if (el === document.activeElement && f.type !== 'check') continue;
     let v; try { v = f.get(); } catch (e) { continue; }
@@ -485,7 +500,7 @@ function build() {
   on('#cvBack', () => { let b; while ((b = back.pop())) if (b === 'ovl' || getInput(b)) { open(b, false); return; } buttons(); });
   $('#cvSnap', d).addEventListener('change', e => { snap = e.target.checked; }); $('#cvSafe', d).addEventListener('change', e => { safe = e.target.checked; });
   d.querySelectorAll('[data-al]').forEach(b => b.addEventListener('click', () => align(b.dataset.al)));
-  d.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => { const a = b.dataset.add; a === 'clock' ? add('text', { name: 'Clock', bind: 'clock', font: 'mono', weight: 400, align: 'center', mode: 'line' }) : a === 'timer' ? add('text', { name: 'Timer', bind: 'timer', font: 'mono', weight: 400, size: 110, h: 130, align: 'center', mode: 'line' }) : a === 'image' ? add('image', { w: 400, h: 225, y: 247 }) : add(a); if (a === 'text') { const f = $('.cvprops [data-main]', d); if (f) { f.focus(); f.select(); } } }));
+  d.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => { const a = b.dataset.add; a === 'clock' ? add('text', { name: 'Clock', bind: 'clock', font: 'mono', weight: 400, align: 'center', mode: 'line' }) : a === 'timer' ? add('text', { ...newTimer(), bind: 'timer', font: 'mono', weight: 400, size: 110, h: 130, align: 'center', mode: 'line' }) : a === 'image' ? add('image', { w: 400, h: 225, y: 247 }) : a === 'ticker' ? add('ticker', { name: freeName('Ticker'), text: 'Type your ticker text here' }) : add(a); if (a === 'text' || a === 'ticker') { const f = $('.cvprops [data-main]', d); if (f) { f.focus(); f.select(); } } }));
   $('#cvLayer', d).addEventListener('change', e => { const id = e.target.value, i = target(); e.target.value = ''; if (!id) return; if (i.layers.length >= MAX_LAYERS) { say(`A scene can have up to ${MAX_LAYERS} layers.`); return; } begin(); i.layers.push(id); i.rects.push([.3, .3, .4, .4, 1]); sel = new Set(['L' + (i.layers.length - 1)]); structural(); });
   $('#cvTarget', d).addEventListener('change', async e => {
     const v = e.target.value; if (v[0] !== '+') { open(v); return; }

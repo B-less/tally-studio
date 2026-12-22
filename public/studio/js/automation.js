@@ -3,6 +3,7 @@
 import { S, getInput, videoEl } from './state.js';
 import { toast, changed } from './util.js';
 import { cdLeft } from './render.js';
+import { liveParts } from './design.js';
 
 let execFn = null;
 export function bindExec(f) { execFn = f; }
@@ -92,13 +93,14 @@ export function checkTriggers() {
   });
   for (const inp of S.inputs) {
     if (!inp.triggers || !inp.triggers.length) continue;
-    if (inp.type === 'title' && inp.title.cd) {
-      const left = Math.ceil(cdLeft(inp.title)), was = prev.cd.get(inp.id);
-      if (was != null && left !== was && inp.title.cd.run) {
+    if (inp.type === 'title') for (const p of liveParts(inp.title)) {
+      if (p.kind !== 'timer') continue;
+      const id = inp.id + p.key, left = Math.ceil(cdLeft(p)), was = prev.cd.get(id);
+      if (was != null && left !== was && p.cd.run) {
         if (left <= 0 && was > 0) fire(inp, 'cdend');
         fire(inp, 'cdleft', t => +t.value === left);
       }
-      prev.cd.set(inp.id, left);
+      prev.cd.set(id, left);
     }
     const v = videoEl(inp);
     if (v) { const e = v.ended; if (e && !prev.ended.get(inp.id)) fire(inp, 'end'); prev.ended.set(inp.id, e); }

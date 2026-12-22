@@ -29,6 +29,7 @@ export function serialize() {
       if (o.show) o.show.items = (o.show.items || []).filter(it => !String(it.url).startsWith('blob:'));
       if (o.list) o.list.items = (o.list.items || []).filter(it => !String(it.url).startsWith('blob:'));
       if (o.title && o.title.cd) { o.title.cd.left = Math.ceil(cdLeft(i.title)); o.title.cd.run = false; }
+      if (o.title) (o.title.items || []).forEach((q, k) => { if (q.cd) { q.cd.left = Math.ceil(cdLeft(i.title.items[k])); q.cd.run = false; } });
       return o;
     })
   };

@@ -2,7 +2,7 @@
 import { S, getInput, sceneRects, TYPES, videoEl } from './state.js';
 import { mk, clamp, pad, hexToRgb } from './util.js';
 import { level } from './audio.js';
-import { drawDesign } from './design.js';
+import { drawDesign, tickerPx } from './design.js';
 import { drawPhotos } from './photos.js';
 import { delayFrame } from './delay.js';
 import { drawStrokes } from './telestrator.js';
@@ -149,7 +149,7 @@ function drawTitle(ctx, inp, x, y, w, h, t) {
       ctx.font = `500 ${30 * s}px ${SANS}`; ctx.fillStyle = '#f2f4f6'; ctx.textBaseline = 'middle';
       const txt = (T.text || ' ') + '        •        ';
       const tw = Math.max(1, ctx.measureText(txt).width);
-      const off = ((t / 1000) * (T.speed || 120) * s) % tw;
+      const off = (tickerPx(T, t) * s) % tw;
       for (let xx = lw + 20 * s - off; xx < w; xx += tw) ctx.fillText(txt, xx, by + bh / 2 + 1);
       ctx.restore();
       break;

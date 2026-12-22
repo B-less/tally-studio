@@ -37,6 +37,7 @@ FFmpeg is a separate program under the GNU GPL v3. Its licence and source link a
 ## The canvas
 Press **C**, click **Canvas** at the top, or click **Edit** above Preview. Choose what to edit in the list at the top left:
 - **Titles:** click any piece to move, resize, turn, recolour or retype it. Add text, boxes, circles, images, clocks, timers and tickers. A ready-made title becomes a free design at the first edit. Text linked to a field (name, score, timer) still updates from the controller and the API.
+- **Countdowns and tickers in a design:** each one has its own controls on the canvas, on the input tile, in the input's settings and on the controller: Start, Stop, Reset and the time for a countdown; Pause, speed and text for a ticker. A second countdown runs on its own.
 - **Scenes:** drag and resize up to 10 layers.
 - **Cameras, videos, images:** drag to frame, corners to zoom, blue side handles to crop.
 - **Overlays on Program:** place and size each overlay set to Placed.
@@ -95,6 +96,8 @@ Wait 3000
 OverlayInput1Out
 SetText Input=3 Value="Back after the break"
 ```
+Titles with more than one countdown or ticker take `Part`, its name on the canvas or its number: `CountdownStart Input=3 Part="Timer 2"`, `Ticker Input=3 Value=off`. Without `Part`, the first one is used.
+
 MIDI faders can pass their value: `SetVolume Input=1 Value={db}`.
 
 ## Settings

@@ -4,7 +4,7 @@ import { clamp, changed } from './util.js';
 import * as sw from './switcher.js';
 import * as media from './media.js';
 import * as out from './outputs.js';
-import { cdLeft } from './render.js';
+import { liveParts, cdRun, cdReset, cdSet, tickerRun, tickerOn } from './design.js';
 import { ptz } from './ptz.js';
 import * as auto from './automation.js';
 import { photosGo } from './photos.js';
@@ -33,8 +33,19 @@ function setTitleField(i, field, value) {
   const map = { name: 'name', title: 'title', text: 'text', label: 'label', headline: 'headline', sub: 'sub', teama: 'teamA', teamb: 'teamB',
     scorea: 'scoreA', scoreb: 'scoreB', period: 'period', accent: 'accent', cdlabel: 'cdLabel', speed: 'speed', bg: 'bg' };
   const key = map[f];
+  // a ticker or fixed text placed on the canvas: by the name it has there
+  const it = !key && T.template === 'canvas' && T.items.find(q => !q.bind && 'text' in q && (q.id === field || (q.name || '').toLowerCase() === f));
+  if (it) { it.text = String(value ?? ''); return; }
   if (!key) throw new Error('Unknown title field ' + field);
   T[key] = key.startsWith('score') || key === 'speed' ? num(value, 0) : String(value ?? '');
+}
+
+// a countdown or ticker in a title: Part = its name on the canvas, its place (1, 2...) or nothing for the first one
+function part(a, kind) {
+  const i = inp(a), l = liveParts(i.title).filter(p => p.kind === kind), q = String(a.part ?? '').trim();
+  const p = q ? l.find(x => x.key === q) || l.find(x => x.name.toLowerCase() === q.toLowerCase()) || l[parseInt(q, 10) - 1] : l[0];
+  if (!p) throw new Error(q ? `No ${kind === 'timer' ? 'countdown' : 'ticker'} called ${q} in that input` : `That input has no ${kind === 'timer' ? 'countdown' : 'ticker'}`);
+  return kind === 'timer' ? p.cd : p.h;
 }
 
 export const FUNCTIONS = {
@@ -113,11 +124,12 @@ export const FUNCTIONS = {
   scoreadd: a => { const i = inp(a), T = i.title, team = String(a.team || 'A').toUpperCase() === 'B' ? 'scoreB' : 'scoreA'; T[team] = Math.max(0, T[team] + num(a.value, 1)); },
   scoreset: a => { const i = inp(a), team = String(a.team || 'A').toUpperCase() === 'B' ? 'scoreB' : 'scoreA'; i.title[team] = Math.max(0, num(a.value, 0)); },
   scorereset: a => { const T = inp(a).title; T.scoreA = 0; T.scoreB = 0; },
-  countdownstart: a => { const c = inp(a).title.cd; if (!c.run) { c.run = true; c.t0 = Date.now(); } },
-  countdownstop: a => { const T = inp(a).title; T.cd.left = cdLeft(T); T.cd.run = false; },
-  countdowntoggle: a => { const T = inp(a).title; if (T.cd.run) { T.cd.left = cdLeft(T); T.cd.run = false; } else { T.cd.run = true; T.cd.t0 = Date.now(); } },
-  countdownreset: a => { const c = inp(a).title.cd; c.run = false; c.left = c.dur; },
-  countdownset: a => { const c = inp(a).title.cd; c.dur = Math.max(1, num(a.value, 300)); c.left = c.dur; c.run = false; },
+  countdownstart: a => cdRun(part(a, 'timer'), true),
+  countdownstop: a => cdRun(part(a, 'timer'), false),
+  countdowntoggle: a => { const c = part(a, 'timer'); cdRun(c, !c.run); },
+  countdownreset: a => cdReset(part(a, 'timer')),
+  countdownset: a => { const c = part(a, 'timer'); c.run = false; cdSet(c, num(a.value, 300)); },
+  ticker: a => { const h = part(a, 'ticker'); tickerRun(h, onOff(a.value, tickerOn(h))); },
   // automation
   scriptstart: a => { if (!auto.runScript(a.value ?? a.name)) throw new Error('No script called ' + (a.value ?? a.name)); },
   scriptstop: a => auto.stopScript(String(a.value ?? a.name ?? '')),

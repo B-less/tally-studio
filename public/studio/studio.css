@@ -32,9 +32,9 @@ body{overflow:hidden}
 .split .cog{border-top-left-radius:0;border-bottom-left-radius:0;min-width:30px;padding:0 6px;font-size:15px;letter-spacing:0;border-left-color:#2a2e33}
 
 /* ---------- monitors ---------- */
-.monitors{--mh:clamp(170px,41vh,620px);grid-area:mon;display:grid;grid-template-columns:minmax(0,1fr) 168px minmax(0,1fr);gap:12px;align-items:start}
-.mon{min-width:0;width:100%;max-width:calc(var(--mh) * 16 / 9)}
-.pvwmon{justify-self:end} .pgmmon{justify-self:start}
+/* --mh is the picture height. fitScreens() in ui.js sets it to all the height the inputs below don't need; any width left over goes to the transition column. */
+.monitors{--mh:41vh;grid-area:mon;display:grid;grid-template-columns:minmax(0,calc(var(--mh) * 16 / 9 + 4px)) minmax(168px,1fr) minmax(0,calc(var(--mh) * 16 / 9 + 4px));gap:12px;align-items:start}
+.mon{min-width:0;width:100%}
 .mhead{display:flex;align-items:center;gap:10px;height:28px;padding:0 10px;color:#fff;border-radius:6px 6px 0 0}
 .pvwmon .mhead{background:var(--green)} .pgmmon .mhead{background:var(--red)}
 .mhead b{font:700 15px/1 var(--cond);letter-spacing:.03em}
@@ -62,7 +62,7 @@ body{overflow:hidden}
 .autoset input{font-family:var(--mono);padding:0 0 0 5px}
 .qk{display:grid;gap:2px;align-content:center;line-height:1.05;min-height:38px!important;letter-spacing:.02em!important;text-transform:none!important}
 .qk small{font:400 11px/1 var(--mono);letter-spacing:0;opacity:.8}
-@media (max-height:760px){.monitors{--mh:clamp(170px,36vh,300px)}.mid{gap:6px}.mid .k:not(.big){min-height:32px!important}.qk small{display:none}}
+@media (max-height:760px){.mid{gap:6px}.mid .k:not(.big){min-height:32px!important}.qk small{display:none}}
 
 /* ---------- inputs ---------- */
 .bin{grid-area:bin;min-width:0;min-height:0;display:flex;flex-direction:column}
@@ -75,7 +75,7 @@ body{overflow:hidden}
 .bin-head .hint{font-size:13px;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .tsize{display:flex;align-items:center;gap:6px;color:var(--silk);font-size:13px}
 .tsize input{width:90px;accent-color:var(--silk)}
-.cards{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--tile,190px),1fr));gap:8px;align-content:start;padding:2px 4px 8px 2px}
+.cards{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--tile,190px),1fr));gap:8px;align-content:start;padding:2px 4px 8px 2px}
 .card{background:var(--chassis);border-radius:6px;padding:0 5px 5px;border:1px solid #000}
 .card.pgm{border-color:var(--red)} .card.pvw{border-color:var(--green)}
 .card.drag{opacity:.4} .card.over{border-color:var(--amber)}
@@ -210,6 +210,17 @@ input.fader::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:15px
 
 @media (max-width:1240px){.dock .k{padding:0 7px;font-size:13.5px;letter-spacing:0}.dock .cog{min-width:24px;padding:0 3px}.dock{gap:6px 8px;padding-left:8px;padding-right:8px}.dgroup{gap:4px}#recBtn,#streamBtn{min-width:62px}.bin-head .hint{visibility:hidden}}
 
+/* laptop-height windows: lower tiles, so Preview and Program get the height. The Size slider sets the balance. */
+@media (max-height:860px) and (min-width:901px){
+  .thumb{display:flex;justify-content:center;background:#000}
+  .thumb canvas{width:auto;height:calc(var(--tile,190px) * .34);max-width:100%;object-fit:contain}
+  .ovk{margin-bottom:3px} .ovk .cb{height:20px} .cbtns .cb{height:22px}
+  .bin-head{margin-bottom:3px} .filters button{min-height:24px}
+  .strip .vf,.bstrip .vf{flex-basis:58px;min-height:58px}
+  .masterbox{flex-basis:142px;width:142px;display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:25px auto auto auto minmax(0,1fr) 13px;gap:4px 6px}
+  .masterbox .sname{grid-column:1/-1} .masterbox .vf{grid-area:2/1/6/2;min-height:0} .masterbox .dbv{grid-area:6/1}
+  .masterbox :is(.cb,select){grid-column:2}
+}
 /* short screens: smaller tiles, so a whole tile with its Cut and GO buttons fits; the size slider still applies */
 @media (max-height:760px) and (min-width:901px){.cards{grid-template-columns:repeat(auto-fill,minmax(calc(var(--tile,190px) * .8),1fr))}}
 
@@ -360,3 +371,13 @@ dialog.xwide{width:min(1060px,calc(100vw - 24px))}
 .swatch{width:30px;height:30px;border-radius:50%;border:2px solid var(--chassis);background:var(--c);box-shadow:0 0 0 1px #6A7178;cursor:pointer}
 .swatch.on{box-shadow:0 0 0 3px #fff}
 .drawing #pgm,.drawing #cleanCv{cursor:crosshair;touch-action:none}
+
+/* countdowns and tickers: named rows on tiles, and their controls in the input settings */
+.lname{flex:1 1 auto;min-width:0;max-width:50%;align-self:center;font:500 12px/1 var(--cond);color:var(--silk-hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.liverow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;color:var(--lcd-ink)}
+.liverow b{font:600 14px/1 var(--cond);min-width:90px}
+.liverow output{font:400 20px/1 var(--mono);min-width:64px}
+.liverow label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--silk-hi)}
+.liverow input[data-dur]{width:84px;min-height:34px;padding:0 8px;background:#111820;border:1px solid var(--lcd-line);border-radius:3px;color:var(--lcd-ink);font:400 15px/1 var(--mono)}
+.liverow input[type=range]{accent-color:var(--amber)}
+.liverow .lbtn{min-width:62px}

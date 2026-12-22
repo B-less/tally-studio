@@ -10,7 +10,7 @@ import { exec, FUNCTIONS } from './commands.js';
 import { NET, kickGuest } from './net.js';
 import { serialize, load, demoProject, listProjects, saveProject, fetchProject, deleteProject } from './project.js';
 import { setupCanvas, openCanvas, canEdit } from './canvas.js';
-import { titleParts, fromTemplate } from './design.js';
+import { titleParts, fromTemplate, liveParts, FIELDS, cdRun, cdReset, cdSet, parseTime, tickerRun, tickerOn } from './design.js';
 import { buildControls, refreshControls, frameControls } from './controls.js';
 import { ptzPad } from './ptz.js';
 import { openAdd } from './addinput.js';
@@ -86,8 +86,16 @@ function cardHtml(inp) {
   const vid = ['video', 'list', 'audiofile'].includes(inp.type);
   const t = inp.title || {};
   let extra = '';
+  let live = '';
   if (inp.type === 'title' && titleParts(t).score) extra = `<div class="cextra"><button class="cb" data-a="sa+">${esc(t.teamA).slice(0, 4)} +1</button><button class="cb" data-a="sa-">−1</button><button class="cb" data-a="sb+">${esc(t.teamB).slice(0, 4)} +1</button><button class="cb" data-a="sb-">−1</button><button class="cb" data-a="cd">Clock</button></div>`;
-  if (inp.type === 'title' && titleParts(t).cd && !titleParts(t).score) extra = `<div class="cextra"><button class="cb wide" data-a="cd">Start</button><button class="cb" data-a="cdr">Reset</button></div>`;
+  if (inp.type === 'title') {
+    // the first countdown or ticker has its buttons beside Cut and GO; any others get a row each, with their name
+    const all = liveParts(t).filter(p => !(titleParts(t).score && p.key === 'main'));
+    all.forEach((p, n) => {
+      const nm = esc(p.name), b = p.kind === 'timer' ? `<button class="cb" data-a="lv:${p.key}" title="${nm}: start or stop">Start</button><button class="cb" data-a="lr:${p.key}" title="${nm}: back to the full time">Reset</button>` : `<button class="cb" data-a="lv:${p.key}" title="${nm}: pause or run">Pause</button>`;
+      if (!n) live = b; else extra += `<div class="cextra"><span class="lname">${nm}</span>${b}</div>`;
+    });
+  }
   if (inp.type === 'list' || inp.type === 'photos') extra = `<div class="cextra">${inp.type === 'photos' ? '<button class="cb" data-a="play" title="Play or pause">&#9654;</button>' : ''}<button class="cb" data-a="prev">Prev</button><button class="cb" data-a="next">Next</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
   return `<div class="chead"><span class="num"></span><span class="cname"></span><button class="cg ctag" data-a="tag" title="Colour label" aria-label="Colour label"><i></i></button><button class="cg" data-a="edit" title="Input settings (or right-click the tile)" aria-label="Input settings">&#9881;</button></div>
     <div class="thumb" title="Click: preview. Double-click: cut to program."><canvas width="192" height="108"></canvas><span class="ttype">${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}</span>
@@ -98,6 +106,7 @@ function cardHtml(inp) {
       ${AV_TYPES.includes(inp.type) ? '<button class="cb" data-a="mute" title="Mute">Mute</button>' : ''}
       ${vid ? '<button class="cb" data-a="play" title="Play or pause">&#9654;</button><button class="cb" data-a="restart" title="Restart">&#8634;</button>' : ''}
       ${inp.ptz && inp.ptz.on ? '<button class="cb" data-a="ptz" title="PTZ camera control">PTZ</button>' : ''}
+      ${live}
     </div>${extra}`;
 }
 /* show one kind of input at a time */
@@ -125,14 +134,38 @@ function tagMenu(inp, btn) {
   document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', esc1, true);
   m.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { inp.tag = b.dataset.t; close(); changed(); } });
 }
+// Preview and Program take all the height that one row of input tiles (down to their Cut and GO buttons) doesn't need.
+let tileNeed = 200;
+function fitScreens() {
+  const mon = $('.monitors'), app = $('.app');
+  if (innerWidth <= 900) return mon.style.removeProperty('--mh');
+  const h = s => $(s).offsetHeight, bin = h('.bin'), panel = $('#panel'), open = !panel.classList.contains('hidden');
+  const btns = bin && [...document.querySelectorAll('#cards .card .cbtns')].find(b => b.offsetHeight);
+  if (btns) tileNeed = h('.bin-head') + 6 + btns.getBoundingClientRect().bottom - btns.closest('.card').getBoundingClientRect().top + 10;
+  tileNeed = Math.max(tileNeed, 188); // the mixer beside the tiles
+  let need = tileNeed;
+  if (open) {
+    const top = panel.getBoundingClientRect().top - panel.scrollTop, inner = Math.max(0, ...[...panel.children].map(c => c.getBoundingClientRect().bottom - top)) + 12;
+    need = bin ? tileNeed + Math.min(inner, innerHeight * 0.34) + 8 : Math.max(tileNeed, inner);
+  }
+  const extra = mon.querySelector('.pgmmon').offsetHeight - $('#pgm').offsetHeight;
+  mon.style.setProperty('--mh', Math.max(170, Math.floor(app.clientHeight - h('.topbar') - h('.dock') - 32 - need - extra)) + 'px');
+}
+function watchScreens() {
+  let q = 0; const later = () => { if (!q) q = requestAnimationFrame(() => { q = 0; fitScreens(); }); };
+  const ro = new ResizeObserver(later); for (const s of ['.app', '.topbar', '.dock', '#panel', '#cards']) ro.observe($(s));
+  const mo = new MutationObserver(later); mo.observe($('#cards'), { childList: true }); mo.observe($('#panel'), { childList: true, attributes: true, attributeFilter: ['class', 'data-show'] });
+  document.fonts.ready.then(later); later();
+}
 function buildFilters() {
+  watchScreens();
   const f = $('#filters');
   f.innerHTML = Object.entries(KINDS).map(([k, v]) => `<button data-kind="${k}">${v[0]} <i></i></button>`).join('');
   f.addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (b) { kind = b.dataset.kind; changed(); } });
   $('#tagbar').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { tagSel = tagSel === b.dataset.t ? '' : b.dataset.t; changed(); } });
   const size = $('#tileSize'); let v = 190;
   try { v = +localStorage.getItem('tally-tile') || 190; } catch (e) { }
-  const set = n => $('#cards').style.setProperty('--tile', n + 'px');
+  const set = n => { $('#cards').style.setProperty('--tile', n + 'px'); fitScreens(); };
   size.value = v; set(v);
   size.addEventListener('input', () => { set(size.value); try { localStorage.setItem('tally-tile', size.value); } catch (e) { } });
 }
@@ -149,7 +182,7 @@ function refreshFilters() {
 }
 function buildCards() {
   const cards = $('#cards');
-  const sig = S.inputs.map(i => i.id + i.type + (i.ptz && i.ptz.on ? 'P' : '') + (i.go ? 'G' : '') + (i.type === 'title' ? i.title.template + i.title.teamA + i.title.teamB + (i.title.template === 'canvas' ? JSON.stringify(titleParts(i.title)) : '') : '')).join('|');
+  const sig = S.inputs.map(i => i.id + i.type + (i.ptz && i.ptz.on ? 'P' : '') + (i.go ? 'G' : '') + (i.type === 'title' ? i.title.template + i.title.teamA + i.title.teamB + JSON.stringify(titleParts(i.title)) : '')).join('|');
   if (sig === cardSig) return;
   cardSig = sig;
   cards.innerHTML = '';
@@ -187,7 +220,10 @@ function refreshCards(tl) {
     const mb = r.btn('mute'); if (mb) mb.className = 'cb' + (inp.audio.mute ? ' red' : '');
     const v = videoEl(inp), pb = r.btn('play');
     if (pb) { const on = inp.type === 'photos' ? inp.show.play : v && !v.paused; pb.innerHTML = on ? '&#10073;&#10073;' : '&#9654;'; pb.className = 'cb' + (on ? ' green' : ''); }
-    if (inp.type === 'title' && inp.title.cd) { const b = r.btn('cd'); if (b) { b.textContent = titleParts(inp.title).score ? (inp.title.cd.run ? 'Stop' : 'Clock') : inp.title.cd.run ? 'Stop' : 'Start'; b.className = 'cb' + (inp.title.template === 'countdown' ? ' wide' : '') + (inp.title.cd.run ? ' green' : ''); } }
+    if (inp.type === 'title') {
+      const b = r.btn('cd'); if (b) { b.textContent = inp.title.cd.run ? 'Stop' : 'Clock'; b.className = 'cb' + (inp.title.cd.run ? ' green' : ''); }
+      for (const p of liveParts(inp.title)) { const q = r.btn('lv:' + p.key); if (!q) continue; const on = p.kind === 'timer' ? p.cd.run : tickerOn(p.h); q.textContent = p.kind === 'timer' ? (on ? 'Stop' : 'Start') : on ? 'Pause' : 'Run'; q.className = 'cb' + (p.kind === 'timer' && on ? ' green' : p.kind === 'ticker' && !on ? ' amber' : ''); }
+    }
     if (r.item) { const L = inp.type === 'photos' ? inp.show : inp.list; r.item.textContent = L.items.length ? `${L.index + 1} / ${L.items.length}` : 'Empty'; }
   });
 }
@@ -198,6 +234,11 @@ function onCardClick(e) {
   if (!btn) { if (e.target.closest('.thumb')) sw.setPreview(inp.id); return; }
   const a = btn.dataset.a;
   const T = inp.title;
+  if (/^l[vr]:/.test(a)) {
+    const p = liveParts(T).find(x => x.key === a.slice(3)); if (!p) return;
+    if (a[1] === 'r') cdReset(p.cd); else if (p.kind === 'timer') cdRun(p.cd, !p.cd.run); else tickerRun(p.h, !tickerOn(p.h));
+    changed(); e.stopPropagation(); return;
+  }
   switch (a) {
     case 'cut': sw.setProgram(inp.id); break;
     case 'o0': case 'o1': case 'o2': case 'o3': case 'o4': case 'o5': case 'o6': case 'o7': sw.ovlToggle(+a[1], inp.id, e.shiftKey); break;
@@ -540,8 +581,9 @@ export async function editInput(inp, isNew) {
           <label class="lf">Colour A <input type="color" data-t="colorA"></label><label class="lf">Colour B <input type="color" data-t="colorB"></label></div>
           <label class="lf">Period <input type="text" data-t="period" maxlength="10"></label></div>
         <div data-tpl="countdown"><label class="lf">Label <input type="text" data-t="cdLabel" maxlength="40"></label></div>
-        <div data-tpl="countdown score"><label class="lf">Timer length <input type="text" id="fCdDur" placeholder="mm:ss" value="${fmtTime(T.cd.dur)}"></label><p class="hint" data-tpl="score">On the scoreboard the timer shows in place of the period while it runs.</p></div>
+        <p class="hint" data-tpl="score">On the scoreboard the timer shows in place of the period while it runs.</p>
         <div data-tpl="canvas"><p class="hint">A free design: place text, boxes, pictures, clocks and timers anywhere on the canvas.</p></div>
+        <div id="fLive"></div>
         <div data-tpl="headline"><label class="lf">Headline <input type="text" data-t="headline" maxlength="60"></label><label class="lf">Subtext <input type="text" data-t="sub" maxlength="90"></label></div>
         <label class="lf">Accent <input type="color" data-t="accent"></label>
         <label class="lchk"><input type="checkbox" id="fBgOn" ${T.bg ? 'checked' : ''}> Solid background (off = transparent, for overlays)</label>
@@ -672,13 +714,26 @@ export async function editInput(inp, isNew) {
       el.value = T[k] ?? '';
       el.addEventListener('input', () => { T[k] = el.hasAttribute('data-num') ? +el.value || 0 : el.value; changed(); });
     });
-    live('#fTpl', el => { if (el.value === 'canvas' && !T.items.length) T.items = fromTemplate(T); T.template = el.value; showTpl(); }, 'change');
-    live('#fCdDur', el => {
-      const m = /^(?:(\d+):)?(\d+)(?::(\d+))?$/.exec(el.value.trim()); if (!m) return;
-      const parts = el.value.trim().split(':').map(Number);
-      const sec = parts.reduce((a, b) => a * 60 + b, 0);
-      if (sec > 0) { T.cd.dur = sec; if (!T.cd.run) T.cd.left = sec; }
+    live('#fTpl', el => { if (el.value === 'canvas' && !T.items.length) T.items = fromTemplate(T); T.template = el.value; showTpl(); liveForm(); }, 'change');
+    // countdowns, tickers and linked text, whatever design they are in
+    const box = $('#fLive', d);
+    const liveForm = () => {
+      const P = titleParts(T), parts = liveParts(T), val = k => (FIELDS[k] ? T[k] : (T.items.find(q => q.id === k) || {}).text);
+      box.innerHTML = (P.fields || []).concat(T.template === 'canvas' && P.score ? [['scoreA', 'Score A'], ['scoreB', 'Score B']] : []).map(([k, l, a]) => `<label class="lf">${esc(l)} ${a || k === 'text' ? `<textarea data-lf="${k}" maxlength="600">${esc(val(k))}</textarea>` : `<input type="${/^score/.test(k) ? 'number' : 'text'}" data-lf="${k}" value="${esc(val(k))}">`}</label>`).join('')
+        + parts.map(p => `<div class="liverow" data-p="${p.key}"><b>${esc(p.name)}</b>${p.kind === 'timer' ? `<output></output><label>Time <input type="text" data-dur value="${fmtTime(p.cd.dur)}" placeholder="mm:ss" aria-label="${esc(p.name)} time"></label><button type="button" class="lbtn" data-go></button><button type="button" class="lbtn" data-rs>Reset</button>` : `${T.template === 'canvas' ? `<label>Speed <input type="range" data-sp min="30" max="400" step="10" value="${p.h.speed || 120}" aria-label="${esc(p.name)} speed"></label>` : ''}<button type="button" class="lbtn" data-go></button>`}</div>`).join('');
+      tick();
+    };
+    const partOf = el => liveParts(T).find(p => p.key === el.closest('[data-p]').dataset.p);
+    const tick = () => box.querySelectorAll('[data-p]').forEach(r => { const p = partOf(r); if (!p) return; const on = p.kind === 'timer' ? p.cd.run : tickerOn(p.h); $('[data-go]', r).textContent = p.kind === 'timer' ? (on ? 'Stop' : 'Start') : on ? 'Pause' : 'Run'; const o = $('output', r); if (o) o.textContent = fmtTime(Math.ceil(cdLeft(p))); });
+    box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const p = partOf(b); if (!p) return; if (b.hasAttribute('data-rs')) cdReset(p.cd); else if (p.kind === 'timer') cdRun(p.cd, !p.cd.run); else tickerRun(p.h, !tickerOn(p.h)); changed(); tick(); });
+    box.addEventListener('input', e => {
+      const el = e.target, k = el.dataset.lf;
+      if (k) { if (FIELDS[k]) T[k] = /^score/.test(k) ? Math.max(0, +el.value || 0) : el.value; else { const q = T.items.find(x => x.id === k); if (q) q.text = el.value; } }
+      else { const p = partOf(el); if (!p) return; if (el.hasAttribute('data-dur')) { const sec = parseTime(el.value); if (sec) cdSet(p.cd, sec); } else p.h.speed = +el.value; }
+      changed(); tick();
     });
+    liveForm();
+    const iv = setInterval(() => { if (!d.open || !box.isConnected) clearInterval(iv); else tick(); }, 250);
     const bgRow = $('#fBgRow', d);
     const syncBg = () => { bgRow.classList.toggle('hidden', !$('#fBgOn', d).checked); };
     live('#fBgOn', el => { T.bg = el.checked ? $('#fTBg', d).value : ''; syncBg(); }, 'change');

@@ -29,14 +29,44 @@ export function newItem(type, p = {}) {
   return Object.assign(base, p);
 }
 
+/* ---------- live parts: countdowns and tickers, in ready-made templates and in free designs ---------- */
+// A countdown uses the title's own time (T.cd) unless the piece has its own (it.cd). A ticker that shows the title's
+// ticker text shares its speed and pause (T.tk); one with fixed text has its own (it.tk).
+export const cdOf = (it, T) => (it && it.cd) || T.cd;
+const isTimer = i => i.bind === 'timer' || i.bind === 'periodtimer';
+const tickHolder = (it, T) => (it.bind === 'text' ? T : it);
+export function tickerPx(h, t = Date.now()) { const v = h.speed || 120, k = h.tk; return !k ? t / 1000 * v : k.px + (k.run ? (t - k.t0) / 1000 * v : 0); }
+export const tickerOn = h => !h.tk || h.tk.run;
+export function tickerRun(h, on) { const t = Date.now(); h.tk = { run: on, px: tickerPx(h, t), t0: t }; }
+export function liveParts(T) {
+  const out = [];
+  if (T.template === 'countdown' || T.template === 'score') out.push({ kind: 'timer', key: 'main', name: 'Countdown', cd: T.cd });
+  else if (T.template === 'ticker') out.push({ kind: 'ticker', key: 'ticker', name: 'Ticker', h: T });
+  else if (T.template === 'canvas') for (const it of T.items) {
+    if (it.hide) continue;
+    if (it.type === 'text' && isTimer(it)) { const key = it.cd ? it.id : 'main'; if (!out.some(p => p.key === key)) out.push({ kind: 'timer', key, name: it.name || 'Timer', cd: cdOf(it, T) }); }
+    if (it.type === 'ticker') { const h = tickHolder(it, T), key = h === T ? 'ticker' : it.id; if (!out.some(p => p.key === key)) out.push({ kind: 'ticker', key, name: it.name || 'Ticker', h }); }
+  }
+  return out;
+}
+export function cdRun(c, on) {
+  const left = cdLeft({ cd: c });
+  if (on === c.run && (!on || left > 0)) return;
+  c.left = on && left <= 0 ? c.dur : left; c.run = on; c.t0 = Date.now(); // starting again after zero starts from the full time
+}
+export function cdReset(c) { c.run = false; c.left = c.dur; }
+export function cdSet(c, sec) { c.dur = Math.max(1, sec); if (!c.run) c.left = c.dur; }
+// "5:00", "1:30:00" or "90" as seconds; 0 if it is not a time
+export function parseTime(s) { const p = String(s).trim().split(':'); return p.length <= 3 && p.every(x => /^\d+$/.test(x)) ? p.reduce((a, b) => a * 60 + +b, 0) : 0; }
+
 const timerUsed = T => T.cd.run || T.cd.left !== T.cd.dur;
 function fmtCd(sec) { sec = Math.ceil(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60; return (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(s); }
 export function itemText(it, T, t = Date.now()) {
   let s;
   switch (it.bind) {
     case '': case undefined: case null: s = it.text; break;
-    case 'timer': s = fmtCd(cdLeft(T)); break;
-    case 'periodtimer': s = timerUsed(T) ? fmtCd(cdLeft(T)) : T.period; break;
+    case 'timer': s = fmtCd(cdLeft({ cd: cdOf(it, T) })); break;
+    case 'periodtimer': { const o = { cd: cdOf(it, T) }; s = timerUsed(o) ? fmtCd(cdLeft(o)) : T.period; break; }
     case 'clock': { const d = new Date(t), h12 = it.fmt === '12'; s = `${h12 ? d.getHours() % 12 || 12 : pad(d.getHours())}:${pad(d.getMinutes())}${it.fmt === 'hms' || !it.fmt ? ':' + pad(d.getSeconds()) : ''}${h12 ? (d.getHours() < 12 ? ' AM' : ' PM') : ''}`; break; }
     case 'date': s = new Date(t).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }); break;
     default: s = T[it.bind];
@@ -107,7 +137,7 @@ function drawText(ctx, it, T, t) {
   ctx.textBaseline = 'middle'; ctx.textAlign = it.align || 'left';
   const x = it.align === 'center' ? it.x + it.w / 2 : it.align === 'right' ? it.x + it.w : it.x;
   let col = colorOf(it.color, T);
-  if (it.flash && T.cd.run && cdLeft(T) <= 10 && Math.floor(t / 500) % 2) col = colorOf(it.flash, T);
+  if (it.flash && cdOf(it, T).run && cdLeft({ cd: cdOf(it, T) }) <= 10 && Math.floor(t / 500) % 2) col = colorOf(it.flash, T);
   for (const l of lines) {
     shadow(ctx, it.shadow);
     if (it.stroke) { ctx.strokeStyle = colorOf(it.stroke, T); ctx.lineWidth = (it.sw || 4) * 2; ctx.lineJoin = 'round'; ctx.strokeText(l, x, y); shadow(ctx, false); }
@@ -121,7 +151,7 @@ function drawTicker(ctx, it, T, t) {
   ctx.beginPath(); ctx.rect(it.x, it.y, it.w, it.h); ctx.clip();
   ctx.font = fontOf(it); ctx.letterSpacing = (it.ls || 0) + 'px'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   ctx.fillStyle = colorOf(it.color, T);
-  const tw = Math.max(1, ctx.measureText(txt).width), off = ((t / 1000) * (it.bind === 'text' ? T.speed || 120 : it.speed || 120)) % tw;
+  const tw = Math.max(1, ctx.measureText(txt).width), off = tickerPx(tickHolder(it, T), t) % tw;
   for (let x = it.x + 20 - off; x < it.x + it.w; x += tw) ctx.fillText(txt, x, it.y + it.h / 2 + 1);
   ctx.letterSpacing = '0px';
 }
@@ -150,7 +180,7 @@ function drawItem(ctx, it, T, t) {
   else if (it.type === 'ticker') drawTicker(ctx, it, T, t);
   else if (it.type === 'image') drawImageItem(ctx, it);
   else {
-    if (it.prog) b.w *= T.cd.dur ? Math.min(1, cdLeft(T) / T.cd.dur) : 0;
+    if (it.prog) { const cd = cdOf(T.items.find(i => !i.hide && isTimer(i)), T); b.w *= cd.dur ? Math.min(1, cdLeft({ cd }) / cd.dur) : 0; }
     shapePath(ctx, it, b);
     if (it.fill) { shadow(ctx, it.shadow); ctx.fillStyle = colorOf(it.fill, T); ctx.fill(); shadow(ctx, false); }
     if (it.stroke) { ctx.strokeStyle = colorOf(it.stroke, T); ctx.lineWidth = it.sw || 4; ctx.stroke(); }
@@ -166,12 +196,14 @@ export function drawDesign(ctx, T, w, h, t) {
 
 /* ---------- what a title contains, for tiles and the controller ---------- */
 export function titleParts(T) {
-  if (T.template !== 'canvas') return { score: T.template === 'score', cd: T.template === 'score' || T.template === 'countdown', fields: null };
+  const live = k => liveParts(T).filter(p => p.kind === k).map(p => [p.key, p.name]), timers = live('timer'), tickers = live('ticker');
+  if (T.template !== 'canvas') return { score: T.template === 'score', timers, tickers, fields: null };
   const used = new Set(T.items.filter(i => !i.hide).map(i => i.bind).filter(Boolean));
   if (used.has('periodtimer')) used.add('period');
   return {
-    score: used.has('scoreA') || used.has('scoreB'), cd: used.has('timer') || used.has('periodtimer'),
+    score: used.has('scoreA') || used.has('scoreB'), timers, tickers,
     fields: Object.keys(FIELDS).filter(k => used.has(k) && !k.startsWith('score')).map(k => [k, FIELDS[k]])
+      .concat(T.items.filter(i => i.type === 'ticker' && !i.bind && !i.hide).map(i => [i.id, i.name || 'Ticker', 'area']))
   };
 }
 
