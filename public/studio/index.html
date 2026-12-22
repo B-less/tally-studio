@@ -13,21 +13,15 @@
 <body>
 <div class="app" id="app">
 
-  <header class="topbar chassis">
+  <header class="topbar">
     <div class="brand"><i class="pwr" id="pwr" aria-hidden="true"></i><b>TALLY</b><span>Studio</span></div>
-    <div class="tgroup">
-      <button class="k" id="addBtn" title="Add an input (A)">Add input</button>
-      <button class="k" id="projBtn">Project</button>
-    </div>
-    <div class="tgroup">
-      <div class="split"><button class="k" id="recBtn" title="Record program (R)">Record</button><button class="k cog" id="recCfg" aria-label="Recording settings">&#9881;</button></div>
-      <div class="split"><button class="k" id="streamBtn" title="Stream program">Stream</button><button class="k cog" id="streamCfg" aria-label="Stream settings">&#9881;</button></div>
-      <div class="split"><button class="k" id="extBtn" title="Open program in its own window for a second screen or projector (X)">External</button><button class="k cog" id="extCfg" aria-label="Output windows: multiview, vertical">&#9881;</button></div>
-      <button class="k" id="snapBtn" title="Save a still of program">Snapshot</button>
-      <button class="k" id="scopesBtn" title="Waveform and vectorscope">Scopes</button>
-      <button class="k" id="autoBtn" title="Scripts, shortcuts and MIDI">Automate</button>
-      <button class="k" id="cleanBtn" title="Full-screen program output (F)">Fullscreen</button>
-    </div>
+    <nav class="menu" aria-label="Studio">
+      <button class="mb" id="projBtn">Project</button>
+      <button class="mb" id="settingsBtn">Settings</button>
+      <button class="mb" id="autoBtn" title="Scripts, shortcuts and MIDI">Automate</button>
+      <button class="mb" id="connectBtn" title="Controller, tally, guest and API links">Connect</button>
+      <button class="mb" id="helpBtn" title="Shortcuts and help (?)">Help</button>
+    </nav>
     <div class="status">
       <span class="chip" id="chipServer">Server</span>
       <span class="chip" id="chipSwitcher" title="Tally Switcher app connected over Wi-Fi">No switcher</span>
@@ -36,42 +30,60 @@
       <span class="chip mono" id="chipFps">-- fps</span>
       <span class="clock" id="clock">00:00:00</span>
     </div>
-    <div class="tgroup">
-      <button class="k" id="connectBtn" title="Controller, tally, guest and API links">Connect</button>
-      <button class="k" id="settingsBtn">Settings</button>
-      <button class="k" id="helpBtn" title="Shortcuts and help (?)">Help</button>
-    </div>
   </header>
 
   <section class="monitors" aria-label="Preview and program">
     <div class="mon pvwmon">
-      <div class="screen" id="pvwScreen"><canvas id="pvw" width="640" height="360"></canvas><span class="mlabel g">Preview</span><span class="mname" id="pvwName"></span></div>
+      <div class="mhead"><b>Preview</b><span class="mname" id="pvwName"></span></div>
+      <div class="screen" id="pvwScreen" title="Double-click to run the transition"><canvas id="pvw" width="640" height="360"></canvas></div>
     </div>
-    <div class="mid">
-      <div class="legend">Quick play</div>
-      <div class="keys" id="quickBtns"></div>
-      <button class="k big" id="midCut" title="Space">Cut</button>
-      <button class="k big" id="midAuto" title="Enter">Auto</button>
+    <div class="mid" id="mid" aria-label="Transitions">
+      <div class="take"><button class="k big" id="midCut" title="Space">Cut</button><button class="k big" id="midAuto" title="Enter">Auto</button></div>
+      <input type="range" id="tbar" min="0" max="1000" step="1" value="0" aria-label="T-bar manual transition">
+      <div class="autoset"><select id="styleSel" aria-label="Transition for Auto and the T-bar" title="Transition for Auto and the T-bar"></select><label><input type="number" id="rateIn" min="0.05" max="10" step="0.05" aria-label="Transition length in seconds">s</label></div>
+      <div class="keys c2" id="quickBtns"></div>
+      <button class="k" id="ftbBtn" title="Fade to black (B)">Fade to black</button>
     </div>
     <div class="mon pgmmon">
-      <div class="screen"><canvas id="pgm" width="1280" height="720"></canvas><span class="mlabel r">Program</span><span class="mname" id="pgmName"></span>
-        <div class="osd"><span class="badge rec hidden" id="osdRec">REC</span><span class="badge live hidden" id="osdLive">LIVE</span><span class="badge" id="osdTrans">Mix 1.00</span></div>
-      </div>
+      <div class="mhead"><b>Program</b><span class="mname" id="pgmName"></span>
+        <span class="osd"><span class="badge rec hidden" id="osdRec">REC</span><span class="badge live hidden" id="osdLive">LIVE</span><span class="badge" id="osdTrans">Mix 1.00</span></span></div>
+      <div class="screen"><canvas id="pgm" width="1280" height="720"></canvas></div>
     </div>
   </section>
 
   <section class="bin" aria-label="Inputs">
-    <div class="bin-head"><span class="legend">Inputs</span><span class="hint" id="binHint">Click an input for preview, double-click to cut it to program. Drag to reorder.</span><button class="lbtn" id="binAdd">+ Add input</button></div>
+    <div class="bin-head">
+      <div class="filters" id="filters" role="group" aria-label="Show inputs"></div>
+      <span class="hint" id="binHint">Click for preview, double-click to cut. Drag to reorder.</span>
+      <label class="tsize" title="Tile size"><span>Size</span><input type="range" id="tileSize" min="150" max="300" step="10" aria-label="Tile size"></label>
+    </div>
     <div class="cards" id="cards"></div>
   </section>
 
-  <aside class="mixer chassis" aria-label="Audio mixer">
-    <div class="legend">Audio mixer</div>
-    <div class="masterbox" id="masterBox"></div>
+  <aside class="mixer" aria-label="Audio mixer">
     <div class="strips" id="strips"></div>
+    <div class="busrow" id="busStrips"></div>
+    <div class="masterbox" id="masterBox"></div>
   </aside>
 
-  <section class="panel chassis" id="panel" aria-label="Transition controls"></section>
+  <section class="panel hidden" id="panel" aria-label="More controls"></section>
+
+  <footer class="dock" aria-label="Outputs and tools">
+    <button class="k amber add" id="addBtn" title="Add an input (A)">Add input</button>
+    <div class="dgroup" id="drawers" role="group" aria-label="Control panels">
+      <button class="k" data-drawer="trans" aria-expanded="false">Transitions</button>
+      <button class="k" data-drawer="ovl" aria-expanded="false">Overlays <i id="ovlCount"></i></button>
+      <button class="k" data-drawer="rep" aria-expanded="false">Replay</button>
+    </div>
+    <div class="dgroup out">
+      <div class="split"><button class="k" id="recBtn" title="Record program (R)">Record</button><button class="k cog" id="recCfg" aria-label="Recording settings and MultiCorder" title="Recording settings and MultiCorder">&#9881;</button></div>
+      <div class="split"><button class="k" id="streamBtn" title="Stream program">Stream</button><button class="k cog" id="streamCfg" aria-label="Stream settings" title="Stream settings">&#9881;</button></div>
+      <div class="split"><button class="k" id="extBtn" title="Open program in its own window for a second screen or projector (X)">External</button><button class="k cog" id="extCfg" aria-label="Output windows: multiview, vertical" title="Output windows: multiview, vertical">&#9881;</button></div>
+      <button class="k" id="cleanBtn" title="Full-screen program output (F)">Fullscreen</button>
+      <button class="k" id="snapBtn" title="Save a still of program">Snapshot</button>
+      <button class="k" id="scopesBtn" title="Waveform and vectorscope">Scopes</button>
+    </div>
+  </footer>
 </div>
 
 <div id="dialogs"></div>

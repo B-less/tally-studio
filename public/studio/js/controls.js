@@ -15,21 +15,16 @@ export function buildControls(host, h) {
   hooks = h;
   host.innerHTML = `
   <div class="zone ctr">
-    <div class="legend">Transition <button class="lbtn lx" id="transCfg">Settings</button></div>
+    <div class="legend">Transition for Auto and the T-bar <button class="lbtn lx" id="transCfg">Settings</button></div>
     <div class="keys styles" id="styles"></div>
     <div class="crow">
-      <label class="lf mini"><span>Duration</span><input type="number" id="rateIn" min="0.05" max="10" step="0.05"> <small>s</small></label>
-      <div class="keys c2 nexts"><button class="k" id="nextBkgd" title="Include the background in the next transition">Bkgd</button><button class="k" id="nextKey" title="Include overlay 1 in the next transition (T)">Ovl 1</button></div>
+      <span class="hint">Next transition moves:</span>
+      <div class="keys c2 nexts"><button class="k" id="nextBkgd" title="Include the background in the next transition">Background</button><button class="k" id="nextKey" title="Include overlay 1 in the next transition (T)">Overlay 1</button></div>
     </div>
-    <div class="hbar"><span>A</span><input type="range" id="tbar" min="0" max="1000" step="1" value="0" aria-label="T-bar manual transition"><span>B</span></div>
   </div>
   <div class="zone cov">
     <div class="legend">Overlays <button class="lbtn lx" id="ovlOff" title="Take every overlay off">All off</button></div>
     <div id="ovlRows" class="ovlgrid"></div>
-  </div>
-  <div class="zone cftb">
-    <div class="legend">Fade to black</div>
-    <button class="k big" id="ftbBtn" title="B">FTB</button>
   </div>
   <div class="zone crep">
     <div class="legend">Instant replay</div>
@@ -45,14 +40,17 @@ export function buildControls(host, h) {
     b.addEventListener('click', () => { S.style = k; hooks.changed(); });
     st.append(b);
   }
+  const sel = P.style = $('#styleSel');
+  sel.innerHTML = Object.entries(STYLES).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('');
+  sel.addEventListener('change', () => { S.style = sel.value; sel.blur(); hooks.changed(); });
   $('#transCfg', host).addEventListener('click', () => hooks.transSettings());
-  P.rate = $('#rateIn', host);
+  P.rate = $('#rateIn');
   P.rate.addEventListener('change', () => { const v = parseFloat(P.rate.value); if (v > 0) { S.rate = Math.min(10, Math.max(0.05, v)); hooks.changed(); } });
   $('#nextBkgd', host).addEventListener('click', () => sw.toggleNext('bkgd'));
   $('#nextKey', host).addEventListener('click', () => sw.toggleNext('key'));
 
-  // horizontal T-bar: drag from either end, it snaps to the end it finishes at
-  const tb = P.tbar = $('#tbar', host);
+  // T-bar: drag from either end, it snaps to the end it finishes at
+  const tb = P.tbar = $('#tbar');
   tb.addEventListener('input', () => sw.tbarInput(tb.value / 1000));
   tb.addEventListener('change', () => { if (!S.trans) tb.value = S.tbarBase * 1000; });
   sw.bindTbar({ set: v => { tb.value = Math.round(v * 1000); }, get: () => tb.value / 1000 });
@@ -68,7 +66,7 @@ export function buildControls(host, h) {
     $('#ovlRows', host).append(row);
     return { lcd: lcd.querySelector('span'), cutB, autoB };
   });
-  $('#ftbBtn', host).addEventListener('click', sw.toggleFtb);
+  $('#ftbBtn').addEventListener('click', sw.toggleFtb);
   $('#ovlOff', host).addEventListener('click', sw.ovlOffAll);
   $$('[data-mark]', host).forEach(b => b.addEventListener('click', () => sw.replayMark(+b.dataset.mark)));
   $$('[data-speed]', host).forEach(b => b.addEventListener('click', () => sw.replayPlay(+b.dataset.speed)));
@@ -78,22 +76,34 @@ export function buildControls(host, h) {
   $('#repOut', host).addEventListener('click', sw.replayMarkOut);
   $('#repEvents', host).addEventListener('click', () => hooks.replayDialog());
   P.host = host;
+  // drawers above the bottom bar: one open at a time, remembered between visits
+  let open = ''; try { open = localStorage.getItem('tally-drawer') || ''; } catch (e) { }
+  const show = k => {
+    open = k; host.classList.toggle('hidden', !k); host.dataset.show = k;
+    $$('#drawers [data-drawer]').forEach(b => { lit(b, 'white', b.dataset.drawer === k); b.removeAttribute('aria-pressed'); b.setAttribute('aria-expanded', b.dataset.drawer === k); });
+    try { localStorage.setItem('tally-drawer', k); } catch (e) { }
+  };
+  $$('#drawers [data-drawer]').forEach(b => b.addEventListener('click', () => show(open === b.dataset.drawer ? '' : b.dataset.drawer)));
+  show(['trans', 'ovl', 'rep'].includes(open) ? open : '');
 }
 
 export function refreshControls() {
   const host = P.host; if (!host) return;
   $$('#styles .k', host).forEach(b => lit(b, 'amber', b.dataset.style === S.style));
+  if (document.activeElement !== P.style && P.style.value !== S.style) P.style.value = S.style;
   if (document.activeElement !== P.rate) P.rate.value = S.rate.toFixed(2);
   if (!S.trans && document.activeElement !== P.tbar) P.tbar.value = S.tbarBase * 1000;
   lit($('#nextBkgd', host), 'white', S.next.bkgd);
   lit($('#nextKey', host), 'white', S.next.key);
   S.ovl.forEach((o, i) => {
     const inp = getInput(o.input);
-    P.ovl[i].lcd.textContent = inp ? inp.name : 'Empty: click to load preview';
+    P.ovl[i].lcd.textContent = inp ? inp.name : 'Empty';
     lit(P.ovl[i].cutB, 'red', o.onAir && !o.moving);
     lit(P.ovl[i].autoB, 'red', o.moving);
   });
-  const f = S.ftb, ftbB = $('#ftbBtn', host);
+  const onAir = S.ovl.filter(o => o.onAir).length, oc = $('#ovlCount');
+  oc.textContent = onAir || ''; oc.title = onAir ? `${onAir} on air` : '';
+  const f = S.ftb, ftbB = $('#ftbBtn');
   lit(ftbB, 'red', f.on || f.moving);
   if (f.on || f.moving) ftbB.classList.add('blink');
   const r = S.replay;

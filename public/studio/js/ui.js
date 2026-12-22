@@ -23,7 +23,6 @@ export function buildUI(hooks) {
   buildControls($('#panel'), { overlaySettings, transSettings, changed, replayDialog });
   // top bar
   $('#addBtn').addEventListener('click', addDialog);
-  $('#binAdd').addEventListener('click', addDialog);
   $('#projBtn').addEventListener('click', projectDialog);
   $('#recBtn').addEventListener('click', () => out.toggleRecord());
   $('#recCfg').addEventListener('click', recDialog);
@@ -58,6 +57,7 @@ export function buildUI(hooks) {
   cards.addEventListener('dblclick', e => { const c = e.target.closest('.card'); if (c && e.target.closest('.thumb')) sw.setProgram(c.dataset.id); });
   cards.addEventListener('contextmenu', e => { const c = e.target.closest('.card'); if (c) { e.preventDefault(); editInput(getInput(c.dataset.id), false); } });
   setupDrag(cards);
+  buildFilters();
   buildMaster();
 }
 
@@ -72,16 +72,42 @@ function cardHtml(inp) {
   if (inp.type === 'title' && t.template === 'score') extra = `<div class="cextra"><button class="cb" data-a="sa+">${esc(t.teamA).slice(0, 4)} +1</button><button class="cb" data-a="sa-">−1</button><button class="cb" data-a="sb+">${esc(t.teamB).slice(0, 4)} +1</button><button class="cb" data-a="sb-">−1</button><button class="cb" data-a="cd">Clock</button></div>`;
   if (inp.type === 'title' && t.template === 'countdown') extra = `<div class="cextra"><button class="cb wide" data-a="cd">Start</button><button class="cb" data-a="cdr">Reset</button></div>`;
   if (inp.type === 'list') extra = `<div class="cextra"><button class="cb" data-a="prev">Prev</button><button class="cb" data-a="next">Next</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
-  return `<div class="thumb" title="Click: preview. Double-click: cut to program."><canvas width="192" height="108"></canvas><span class="num"></span><span class="ttype">${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}</span>
+  return `<div class="chead"><span class="num"></span><span class="cname"></span><button class="cg" data-a="edit" title="Input settings (or right-click the tile)" aria-label="Input settings">&#9881;</button></div>
+    <div class="thumb" title="Click: preview. Double-click: cut to program."><canvas width="192" height="108"></canvas><span class="ttype">${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}</span>
     ${vid ? '<div class="prog" data-a="seek"><i></i></div><span class="ptime"></span>' : ''}</div>
-    <div class="cname"></div>
+    <div class="ovk" role="group" aria-label="Overlays">${S.ovl.map((_, i) => `<button class="cb" data-a="o${i}" title="Overlay ${i + 1} on or off (Shift: cut)">${i + 1}</button>`).join('')}</div>
     <div class="cbtns">
-      <button class="cb" data-a="go" title="GO: ${inp.go ? 'run this input\'s GO actions' : 'preview this input and run the transition'}">GO</button><button class="cb" data-a="cut" title="Cut to program">Cut</button>
-      <button class="cb" data-a="o0" title="Overlay 1">1</button><button class="cb" data-a="o1" title="Overlay 2">2</button><button class="cb" data-a="o2" title="Overlay 3">3</button><button class="cb" data-a="o3" title="Overlay 4">4</button>
-      ${AV_TYPES.includes(inp.type) ? '<button class="cb" data-a="mute" title="Mute">M</button>' : ''}
+      <button class="cb wide" data-a="cut" title="Cut to program">Cut</button><button class="cb" data-a="go" title="GO: ${inp.go ? 'run this input\'s GO actions' : 'preview this input and run the transition'}">GO</button>
+      ${AV_TYPES.includes(inp.type) ? '<button class="cb" data-a="mute" title="Mute">Mute</button>' : ''}
       ${vid ? '<button class="cb" data-a="play" title="Play or pause">&#9654;</button><button class="cb" data-a="restart" title="Restart">&#8634;</button>' : ''}
-      ${inp.ptz && inp.ptz.on ? '<button class="cb" data-a="ptz" title="PTZ camera control">PTZ</button>' : ''}<button class="cb" data-a="edit" title="Settings">&#9881;</button>
+      ${inp.ptz && inp.ptz.on ? '<button class="cb" data-a="ptz" title="PTZ camera control">PTZ</button>' : ''}
     </div>${extra}`;
+}
+/* show one kind of input at a time */
+const KINDS = {
+  all: ['All', null],
+  live: ['Live', ['camera', 'screen', 'guest', 'netstream']],
+  media: ['Media', ['video', 'list', 'image', 'replay']],
+  gfx: ['Graphics', ['title', 'scene', 'color', 'bars', 'clock', 'black']],
+  audio: ['Audio', ['audio', 'audiofile']]
+};
+let kind = 'all';
+const inKind = inp => !KINDS[kind][1] || KINDS[kind][1].includes(inp.type);
+function buildFilters() {
+  const f = $('#filters');
+  f.innerHTML = Object.entries(KINDS).map(([k, v]) => `<button data-kind="${k}">${v[0]} <i></i></button>`).join('');
+  f.addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (b) { kind = b.dataset.kind; changed(); } });
+  const size = $('#tileSize'); let v = 190;
+  try { v = +localStorage.getItem('tally-tile') || 190; } catch (e) { }
+  const set = n => $('#cards').style.setProperty('--tile', n + 'px');
+  size.value = v; set(v);
+  size.addEventListener('input', () => { set(size.value); try { localStorage.setItem('tally-tile', size.value); } catch (e) { } });
+}
+function refreshFilters() {
+  $$('#filters [data-kind]').forEach(b => {
+    const t = KINDS[b.dataset.kind][1], n = t ? S.inputs.filter(i => t.includes(i.type)).length : S.inputs.length;
+    b.querySelector('i').textContent = n; b.classList.toggle('on', b.dataset.kind === kind); b.setAttribute('aria-pressed', b.dataset.kind === kind);
+  });
 }
 function buildCards() {
   const cards = $('#cards');
@@ -108,10 +134,12 @@ function buildCards() {
 }
 function refreshCards(tl) {
   buildCards();
+  refreshFilters();
   S.inputs.forEach((inp, k) => {
     const r = cardRefs.get(inp.id); if (!r) return;
     const onP = tl.pgm.has(inp.id), onV = tl.pvw.has(inp.id) && !onP;
     r.el.classList.toggle('pgm', onP); r.el.classList.toggle('pvw', onV);
+    r.el.classList.toggle('hidden', !inKind(inp));
     r.num.textContent = k + 1;
     r.name.textContent = inp.name + (inp.rt.status && inp.rt.status !== 'Connecting' ? '' : '');
     r.name.title = inp.rt.status || inp.name;
@@ -133,7 +161,7 @@ function onCardClick(e) {
   const T = inp.title;
   switch (a) {
     case 'cut': sw.setProgram(inp.id); break;
-    case 'o0': case 'o1': case 'o2': case 'o3': sw.ovlToggle(+a[1], inp.id, e.shiftKey); break;
+    case 'o0': case 'o1': case 'o2': case 'o3': case 'o4': case 'o5': case 'o6': case 'o7': sw.ovlToggle(+a[1], inp.id, e.shiftKey); break;
     case 'mute': inp.audio.mute = !inp.audio.mute; changed(); break;
     case 'play': togglePlay(inp); break;
     case 'restart': restart(inp); break;
@@ -172,15 +200,17 @@ export function renderThumbs(t) {
 
 /* ====================================================================== */
 /* audio mixer                                                             */
-let stripSig = '';
+let stripSig = null;
 const stripRefs = new Map();
 const M = {};
 function buildMaster() {
   const box = $('#masterBox');
-  box.innerHTML = `<div class="mrow"><b>MASTER</b><input type="range" class="fader" id="mFader" min="-60" max="12" step="0.5" value="0" aria-label="Master level"><span class="dbv" id="mDb">0.0</span></div>
-    <div class="mmeters"><div class="hmeter"><i id="mL"></i></div><div class="hmeter"><i id="mR"></i></div></div>
-    <div class="mbtns"><button class="k" id="mListen" title="Hear the chosen mix on this computer. Use headphones if a mic is live.">Listen</button><select id="mListenSrc" aria-label="Mix to listen to">${['M', ...BUSES].map(b => `<option value="${b}">${b === 'M' ? 'Master' : 'Bus ' + b}</option>`).join('')}</select><button class="k" id="mFtbA" title="Fade audio with fade to black">FTB audio</button></div>
-    <div class="buses" id="busStrips"></div>`;
+  box.innerHTML = `<div class="sname">Master</div>
+    <div class="vf"><div class="vmeter"><i id="mL"></i></div><div class="vmeter"><i id="mR"></i></div><input type="range" class="fader" id="mFader" min="-60" max="12" step="0.5" value="0" aria-label="Master level"></div>
+    <span class="dbv" id="mDb">0.0</span>
+    <button class="cb" id="mListen" title="Hear the chosen mix on this computer. Use headphones if a mic is live.">Listen</button>
+    <select id="mListenSrc" aria-label="Mix to listen to">${['M', ...BUSES].map(b => `<option value="${b}">${b === 'M' ? 'Master' : 'Bus ' + b}</option>`).join('')}</select>
+    <button class="cb" id="mFtbA" title="Fade the sound with fade to black">FTB audio</button>`;
   M.f = $('#mFader'); M.db = $('#mDb'); M.l = $('#mL'); M.r = $('#mR');
   M.f.addEventListener('input', () => { S.masterDb = +M.f.value; changed(); });
   M.f.addEventListener('dblclick', () => { S.masterDb = 0; changed(); });
@@ -188,7 +218,7 @@ function buildMaster() {
   $('#mFtbA').addEventListener('click', () => { S.ftbAudio = !S.ftbAudio; changed(); });
   $('#mListenSrc').addEventListener('change', e => { S.listen = e.target.value; changed(); });
   const bs = $('#busStrips');
-  bs.innerHTML = BUSES.map(b => `<div class="bstrip" data-b="${b}"><b>${b}</b><input type="range" class="fader" min="-60" max="12" step="0.5" aria-label="Bus ${b} level"><button class="cb" data-a="mute">M</button><div class="hmeter"><i></i></div></div>`).join('');
+  bs.innerHTML = BUSES.map(b => `<div class="bstrip" data-b="${b}"><div class="sname">Bus ${b}</div><div class="vf"><div class="vmeter"><i></i></div><input type="range" class="fader" min="-60" max="12" step="0.5" aria-label="Bus ${b} level"></div><span class="dbv"></span><button class="cb" data-a="mute">Mute</button></div>`).join('');
   bs.addEventListener('input', e => { const s = e.target.closest('.bstrip'); if (s && e.target.classList.contains('fader')) { S.buses[s.dataset.b].db = +e.target.value; changed(); } });
   bs.addEventListener('dblclick', e => { const s = e.target.closest('.bstrip'); if (s && e.target.classList.contains('fader')) { S.buses[s.dataset.b].db = 0; changed(); } });
   bs.addEventListener('click', e => { const s = e.target.closest('.bstrip'), b = e.target.closest('[data-a=mute]'); if (s && b) { const x = S.buses[s.dataset.b]; x.mute = !x.mute; changed(); } });
@@ -223,17 +253,19 @@ function refreshMixer(tl) {
     stripRefs.clear();
     for (const inp of list) {
       const s = document.createElement('div'); s.className = 'strip'; s.dataset.id = inp.id;
-      s.innerHTML = `<span class="sn"></span><span class="sname"></span><span class="sbtns"><button class="cb" data-a="mute">Mute</button><button class="cb" data-a="solo" title="Solo: hear only soloed inputs">S</button><button class="cb" data-a="afv" title="Audio follows video: heard only while the input is on air">AFV</button><button class="cb" data-a="fx" title="EQ, compressor, gate, delay">FX</button></span>
-        <div class="hmeter"><i></i></div><div class="frow"><input type="range" class="fader" min="-60" max="12" step="0.5" aria-label="${esc(inp.name)} level"><span class="dbv"></span></div>
+      s.innerHTML = `<div class="sname"><span class="sn"></span> <span class="st"></span></div>
+        <div class="vf"><div class="vmeter"><i></i></div><input type="range" class="fader" min="-60" max="12" step="0.5" aria-label="${esc(inp.name)} level"></div>
+        <span class="dbv"></span>
+        <span class="sbtns"><button class="cb" data-a="mute">Mute</button><button class="cb" data-a="solo" title="Solo: hear only soloed inputs">Solo</button><button class="cb" data-a="afv" title="Audio follows video: heard only while the input is on air">AFV</button><button class="cb" data-a="fx" title="Effects and bus routing: EQ, compressor, gate, delay">FX</button></span>
         <div class="routes">${['M', ...BUSES].map(b => `<button class="rb" data-bus="${b}" title="${b === 'M' ? 'Send to master' : 'Send to bus ' + b}">${b}</button>`).join('')}</div>`;
       host.append(s);
-      stripRefs.set(inp.id, { el: s, n: s.querySelector('.sn'), name: s.querySelector('.sname'), mute: s.querySelector('[data-a=mute]'), solo: s.querySelector('[data-a=solo]'), fx: s.querySelector('[data-a=fx]'), afv: s.querySelector('[data-a=afv]'), meter: s.querySelector('.hmeter'), cover: s.querySelector('.hmeter i'), fader: s.querySelector('.fader'), db: s.querySelector('.dbv'), routes: [...s.querySelectorAll('[data-bus]')] });
+      stripRefs.set(inp.id, { el: s, n: s.querySelector('.sn'), name: s.querySelector('.st'), mute: s.querySelector('[data-a=mute]'), solo: s.querySelector('[data-a=solo]'), fx: s.querySelector('[data-a=fx]'), afv: s.querySelector('[data-a=afv]'), meter: s.querySelector('.vmeter'), cover: s.querySelector('.vmeter i'), fader: s.querySelector('.fader'), db: s.querySelector('.dbv'), routes: [...s.querySelectorAll('[data-bus]')] });
     }
   }
   for (const inp of list) {
     const r = stripRefs.get(inp.id); if (!r) continue;
     r.n.textContent = inputNum(inp.id);
-    r.name.textContent = inp.name;
+    r.name.textContent = inp.name; r.el.title = inp.name;
     r.el.classList.toggle('pgm', tl.pgm.has(inp.id));
     r.mute.className = 'cb' + (inp.audio.mute ? ' red' : '');
     r.afv.className = 'cb' + (inp.audio.afv ? ' amber' : '');
@@ -245,26 +277,27 @@ function refreshMixer(tl) {
   }
   if (document.activeElement !== M.f) M.f.value = S.masterDb;
   M.db.textContent = fmtDb(S.masterDb);
-  const lb = $('#mListen'); lb.className = 'k' + (S.monitor ? ' green' : '');
+  const lb = $('#mListen'); lb.className = 'cb' + (S.monitor ? ' green' : '');
   const ls = $('#mListenSrc'); if (ls.value !== (S.listen || 'M')) ls.value = S.listen || 'M';
   const used = new Set(); S.inputs.forEach(i => { for (const ch of i.audio.buses) used.add(ch); });
   $$('#busStrips .bstrip').forEach(el => {
     const b = el.dataset.b, x = S.buses[b];
     el.classList.toggle('hidden', !used.has(b) && x.db === 0 && !x.mute && S.listen !== b);
     const f = el.querySelector('.fader'); if (document.activeElement !== f) f.value = x.db;
+    el.querySelector('.dbv').textContent = fmtDb(x.db);
     el.querySelector('[data-a=mute]').className = 'cb' + (x.mute ? ' red' : '');
   });
-  const fb = $('#mFtbA'); fb.className = 'k' + (S.ftbAudio ? ' amber' : '');
+  const fb = $('#mFtbA'); fb.className = 'cb' + (S.ftbAudio ? ' amber' : '');
 }
 export function updateMeters() {
   for (const [id, r] of stripRefs) {
     const ch = A.ch.get(id); const inp = getInput(id);
     const lv = ch ? ch.lv : 0;
-    r.cover.style.width = (100 - lv * 100).toFixed(1) + '%';
+    r.cover.style.height = (100 - lv * 100).toFixed(1) + '%';
     r.meter.classList.toggle('dim', !!inp && (inp.audio.mute || (inp.audio.afv && !tallyCache.pgm.has(id))));
   }
-  $$('#busStrips .bstrip').forEach(el => { const x = A.bus.get(el.dataset.b); el.querySelector('.hmeter i').style.width = (100 - (x ? x.lv : 0) * 100).toFixed(1) + '%'; });
-  if (M.l) { M.l.style.width = (100 - A.masterLv[0] * 100).toFixed(1) + '%'; M.r.style.width = (100 - A.masterLv[1] * 100).toFixed(1) + '%'; }
+  $$('#busStrips .bstrip').forEach(el => { const x = A.bus.get(el.dataset.b); el.querySelector('.vmeter i').style.height = (100 - (x ? x.lv : 0) * 100).toFixed(1) + '%'; });
+  if (M.l) { M.l.style.height = (100 - A.masterLv[0] * 100).toFixed(1) + '%'; M.r.style.height = (100 - A.masterLv[1] * 100).toFixed(1) + '%'; }
 }
 
 /* ====================================================================== */
@@ -279,7 +312,7 @@ export function refreshUI() {
   $('#pgmName').textContent = pg ? pg.name : '';
   $('#pvwName').textContent = S.next.bkgd ? (pv ? pv.name : '') : (pg ? pg.name + ' (overlay only)' : '');
   $('#osdTrans').textContent = `${STYLES[S.style]} ${S.rate.toFixed(2)}`;
-  $$('#quickBtns .k').forEach((b, i) => { const q = S.quick[i]; b.innerHTML = `T${i + 1} ${esc(STYLES[q.style])}<small>${(+q.rate).toFixed(2)} s</small>`; });
+  $$('#quickBtns .k').forEach((b, i) => { const q = S.quick[i]; b.innerHTML = `${esc(STYLES[q.style])}<small>${(+q.rate).toFixed(2)} s</small>`; });
   const lit = (el, cls, on) => { el.className = el.className.replace(/\s(red|green|amber|white|blue|blink)\b/g, '') + (on ? ' ' + cls : ''); };
   lit($('#midAuto'), 'red', !!S.trans);
   lit($('#recBtn'), 'red', S.rec.state === 'live');
@@ -836,7 +869,7 @@ function transSettings() {
     <label class="lf">Stinger video <select id="tSting">${inputOpts(S.stinger, vids, 'None')}</select></label>
     <label class="lf">Cut point <input type="range" id="tCut" min="0.1" max="0.9" step="0.05" value="${S.stingerCut}"></label>
     <p class="hint">Add a video input (WebM with transparency works best), then pick it here. The cut to the new shot happens at the cut point, usually when the stinger covers the screen.</p></div>
-    <div class="sec"><p class="sectitle">Quick play buttons T1 to T4</p>
+    <div class="sec"><p class="sectitle">Quick transition buttons (F1 to F4)</p>
     ${S.quick.map((q, i) => `<div class="cols2" style="grid-template-columns:40px 1fr 1fr 110px"><b style="align-self:center;font:700 14px var(--cond)">T${i + 1}</b>
       <select data-q="${i}" data-k="style">${opts(STYLES, q.style)}</select><select data-q="${i}" data-k="wipe">${opts(WIPES, q.wipe)}</select>
       <input type="number" data-q="${i}" data-k="rate" min="0.05" max="10" step="0.05" value="${q.rate}" aria-label="T${i + 1} rate"></div>`).join('')}</div>
@@ -1123,7 +1156,7 @@ function helpDialog() {
     <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Preview input 1–9</td></tr>
     <tr><td><kbd>Shift</kbd> + <kbd>1</kbd>–<kbd>9</kbd></td><td>Cut an input straight to program</td></tr>
     <tr><td><kbd>Space</kbd> / <kbd>Enter</kbd></td><td>Cut / Auto transition</td></tr>
-    <tr><td><kbd>F1</kbd>–<kbd>F4</kbd></td><td>Quick play transitions T1–T4</td></tr>
+    <tr><td><kbd>F1</kbd>–<kbd>F4</kbd></td><td>Quick transitions, left to right</td></tr>
     <tr><td><kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>Y</kbd></td><td>Toggle overlays 1–4 (with Shift: cut)</td></tr>
     <tr><td><kbd>T</kbd></td><td>Include overlay 1 in the next transition</td></tr>
     <tr><td><kbd>B</kbd></td><td>Fade to black</td></tr>
