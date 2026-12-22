@@ -21,6 +21,7 @@ body{overflow:hidden}
 .menu{display:flex;gap:2px;flex-wrap:wrap}
 .mb{background:none;border:0;border-radius:4px;color:var(--silk-hi);font:500 14px/1 var(--sans);min-height:30px;padding:0 10px;cursor:pointer}
 .mb:hover{background:var(--cap);color:#fff}
+.msep{width:1px;height:18px;background:#3a4046;align-self:center;margin:0 6px}
 .status{display:flex;gap:4px 14px;align-items:center;margin-left:auto;flex-wrap:wrap}
 .chip{font:500 13px/1 var(--sans);color:var(--silk)}
 .chip.ok{color:#A6F0C0} .chip.bad{color:#FFB3AB}
@@ -41,6 +42,9 @@ body{overflow:hidden}
 .screen{background:#000;border:2px solid var(--green);border-top:0}
 .pgmmon .screen{border-color:var(--red)}
 .screen canvas{width:100%;height:auto;aspect-ratio:16/9;background:#000}
+.pmeter{display:grid;gap:2px;margin-top:3px}
+.pmeter div{position:relative;height:4px;overflow:hidden;border-radius:2px;background:linear-gradient(90deg,#22C55E 0 70%,#FACC15 70% 88%,#EF4444 88%)}
+.pmeter i{position:absolute;right:0;top:0;bottom:0;width:100%;background:#1b1f22}
 .osd{margin-left:auto;display:flex;gap:6px;flex:0 0 auto}
 .badge{font:400 13px/1 var(--mono);color:#fff;background:rgba(0,0,0,.45);padding:4px 6px 3px;border-radius:3px}
 .badge.rec{background:#000;color:var(--red-hot)} .badge.live{background:#fff;color:#A3140E}
@@ -81,6 +85,18 @@ body{overflow:hidden}
 .cname{flex:1;min-width:0;font:500 13px/1.2 var(--sans);color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cg{background:none;border:0;border-radius:3px;color:#fff;font-size:15px;width:26px;height:24px;cursor:pointer}
 .cg:hover{background:rgba(0,0,0,.35)}
+.tmeter{position:absolute;right:0;top:0;bottom:0;width:6px;background:linear-gradient(0deg,#22C55E 0 70%,#FACC15 70% 88%,#EF4444 88%);border-left:1px solid #000}
+.tmeter i{position:absolute;left:0;right:0;top:0;height:100%;background:#1b1f22}
+.thumb:has(.tmeter) .prog{right:7px} .thumb:has(.tmeter) .ptime{right:11px}
+.ctag i{display:block;width:11px;height:11px;margin:auto;border-radius:50%;border:1.5px solid rgba(255,255,255,.55);background:var(--t)}
+.tagged .ctag i{border-color:rgba(0,0,0,.45)}
+.tagged .thumb{border-top:3px solid var(--t)}
+.tagbar{display:flex;gap:4px}
+.tagbar:empty{display:none}
+.tagbar button,#tagpop button:not(.none){width:24px;height:24px;border-radius:50%;border:3px solid var(--desk);background:var(--t);cursor:pointer;padding:0}
+.tagbar button.on,#tagpop button[aria-checked=true]{border-color:#fff}
+#tagpop{position:fixed;z-index:60;display:flex;gap:4px;align-items:center;background:var(--desk);border:1px solid #4a5158;border-radius:8px;padding:6px 8px}
+#tagpop .none{background:none;border:0;color:var(--silk-hi);font:500 13px var(--sans);cursor:pointer;min-height:26px}
 .thumb{position:relative;cursor:pointer;background:#000;margin:0 -5px 5px;overflow:hidden}
 .thumb canvas{width:100%;height:auto;aspect-ratio:16/9}
 .ttype{position:absolute;left:4px;top:4px;font:500 11px/1 var(--sans);color:#e6ebef;background:rgba(0,0,0,.65);padding:3px 5px;border-radius:2px;opacity:0;transition:opacity .12s}
@@ -103,7 +119,8 @@ body{overflow:hidden}
 /* ---------- mixer: vertical strips, master on the right ---------- */
 .mixer{grid-area:mix;min-height:0;min-width:0;max-width:min(40vw,620px);display:flex;gap:4px;margin-bottom:0;background:var(--chassis-lo);border-radius:6px;padding:5px}
 .strips,.busrow{display:flex;gap:4px;min-height:0}
-.strips{overflow:auto;flex:0 1 auto;min-width:150px}
+.strips{--row:216px;display:grid;grid-template-rows:repeat(auto-fill,minmax(var(--row),1fr));grid-auto-flow:column;grid-auto-columns:84px;overflow:auto;flex:0 1 auto;min-width:150px}
+.strips:has(.empty){display:block}
 .busrow{overflow:auto;flex:0 1 auto}
 .busrow:not(:has(.bstrip:not(.hidden))){display:none}
 .strip,.bstrip,.masterbox{flex:0 0 84px;width:84px;min-height:min-content;display:flex;flex-direction:column;align-items:stretch;gap:4px;background:var(--chassis);border-radius:4px;padding:0 5px 5px;overflow:hidden}
@@ -162,7 +179,8 @@ input.fader::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:15px
 @media (max-width:1240px){.ovlgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* short of room: bus routing stays available under each strip's FX button */
 .app:has(.panel:not(.hidden)) .routes{display:none}
-@media (max-height:800px){.routes{display:none}}
+.app:has(.panel:not(.hidden)) .strips{--row:160px}
+@media (max-height:800px){.routes{display:none}.strips{--row:160px}}
 .cards,.strips,.busrow,.panel{scrollbar-width:thin;scrollbar-color:#59626a transparent}
 
 /* laptop-height and smaller windows: an open drawer takes the place of the inputs and mixer until it is closed */
@@ -170,7 +188,7 @@ input.fader::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:15px
   .app:has(.panel:not(.hidden)) :is(.bin,.mixer){display:none}
   .app:has(.panel:not(.hidden)) .panel{grid-row:3/5;grid-column:1/-1;max-height:none}
 }
-@media (max-width:1240px){.topbar{gap:6px 8px}.mb{padding:0 7px}.status{gap:4px 10px}#chipFps{display:none}.cards{grid-template-columns:repeat(auto-fill,minmax(min(var(--tile,190px),160px),1fr))}}
+@media (max-width:1240px){.topbar{gap:6px 8px}.mb{padding:0 7px}.status{gap:4px 10px}.cards{grid-template-columns:repeat(auto-fill,minmax(min(var(--tile,190px),160px),1fr))}}
 .mixer{overflow:hidden}
 
 /* ---------- bottom bar ---------- */
@@ -183,9 +201,14 @@ input.fader::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:15px
 .dgroup.out{margin-left:auto}
 #ovlCount{font:400 13px/1 var(--mono);font-style:normal;background:var(--red);color:#fff;border-radius:8px;padding:2px 6px;margin-left:3px}
 #ovlCount:empty{display:none}
+.dock .k.on{box-shadow:inset 0 -3px 0 var(--silk-hi),0 3px 0 #0A0B0C}
+.statline{flex:1 0 100%;display:flex;gap:3px 20px;flex-wrap:wrap;margin:1px 0 -5px;font:400 12.5px/1.2 var(--mono);color:var(--silk)}
+.statline:empty{display:none}
+.statline .warn{color:var(--amber-hot)}
 #recBtn,#streamBtn{min-width:88px;font-variant-numeric:tabular-nums}
-.toast{bottom:74px}
-@media (max-width:1240px){.dock .k{padding:0 9px;font-size:14px}.dock{gap:8px 10px}.bin-head .hint{visibility:hidden}}
+.toast{bottom:92px}
+
+@media (max-width:1240px){.dock .k{padding:0 7px;font-size:13.5px;letter-spacing:0}.dock .cog{min-width:24px;padding:0 3px}.dock{gap:6px 8px;padding-left:8px;padding-right:8px}.dgroup{gap:4px}#recBtn,#streamBtn{min-width:62px}.bin-head .hint{visibility:hidden}}
 
 /* ---------- dialogs extras ---------- */
 .typegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}

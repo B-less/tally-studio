@@ -40,6 +40,14 @@ export function buildUI(hooks) {
   $('#connectBtn').addEventListener('click', connectDialog);
   $('#settingsBtn').addEventListener('click', settingsDialog);
   $('#helpBtn').addEventListener('click', helpDialog);
+  $('#newBtn').addEventListener('click', newProject);
+  $('#saveBtn').addEventListener('click', saveCurrent);
+  document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (!document.querySelector('dialog[open]')) saveCurrent(); } });
+  $('#mcBtn').addEventListener('click', () => { if (!out.multiOn() && !(S.mc.inputs || []).some(id => getInput(id))) { toast('Choose which inputs MultiCorder should record.'); recDialog(); } else out.toggleMulti(); });
+  let mixOn = true; try { mixOn = localStorage.getItem('tally-mixer') !== '0'; } catch (e) { }
+  const showMix = on => { mixOn = on; $('.mixer').classList.toggle('hidden', !on); $('#mixBtn').className = 'k' + (on ? ' on' : ''); $('#mixBtn').setAttribute('aria-pressed', on); try { localStorage.setItem('tally-mixer', on ? '1' : '0'); } catch (e) { } };
+  $('#mixBtn').addEventListener('click', () => showMix(!mixOn)); showMix(mixOn);
+  pollSys(); setInterval(pollSys, 3000);
   // monitor middle column
   const q = $('#quickBtns');
   for (let i = 0; i < 4; i++) {
@@ -72,9 +80,9 @@ function cardHtml(inp) {
   if (inp.type === 'title' && t.template === 'score') extra = `<div class="cextra"><button class="cb" data-a="sa+">${esc(t.teamA).slice(0, 4)} +1</button><button class="cb" data-a="sa-">−1</button><button class="cb" data-a="sb+">${esc(t.teamB).slice(0, 4)} +1</button><button class="cb" data-a="sb-">−1</button><button class="cb" data-a="cd">Clock</button></div>`;
   if (inp.type === 'title' && t.template === 'countdown') extra = `<div class="cextra"><button class="cb wide" data-a="cd">Start</button><button class="cb" data-a="cdr">Reset</button></div>`;
   if (inp.type === 'list') extra = `<div class="cextra"><button class="cb" data-a="prev">Prev</button><button class="cb" data-a="next">Next</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
-  return `<div class="chead"><span class="num"></span><span class="cname"></span><button class="cg" data-a="edit" title="Input settings (or right-click the tile)" aria-label="Input settings">&#9881;</button></div>
+  return `<div class="chead"><span class="num"></span><span class="cname"></span><button class="cg ctag" data-a="tag" title="Colour label" aria-label="Colour label"><i></i></button><button class="cg" data-a="edit" title="Input settings (or right-click the tile)" aria-label="Input settings">&#9881;</button></div>
     <div class="thumb" title="Click: preview. Double-click: cut to program."><canvas width="192" height="108"></canvas><span class="ttype">${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}</span>
-    ${vid ? '<div class="prog" data-a="seek"><i></i></div><span class="ptime"></span>' : ''}</div>
+    ${vid ? '<div class="prog" data-a="seek"><i></i></div><span class="ptime"></span>' : ''}${AV_TYPES.includes(inp.type) ? '<div class="tmeter"><i></i></div>' : ''}</div>
     <div class="ovk" role="group" aria-label="Overlays">${S.ovl.map((_, i) => `<button class="cb" data-a="o${i}" title="Overlay ${i + 1} on or off (Shift: cut)">${i + 1}</button>`).join('')}</div>
     <div class="cbtns">
       <button class="cb wide" data-a="cut" title="Cut to program">Cut</button><button class="cb" data-a="go" title="GO: ${inp.go ? 'run this input\'s GO actions' : 'preview this input and run the transition'}">GO</button>
@@ -91,19 +99,40 @@ const KINDS = {
   gfx: ['Graphics', ['title', 'scene', 'color', 'bars', 'clock', 'black']],
   audio: ['Audio', ['audio', 'audiofile']]
 };
-let kind = 'all';
-const inKind = inp => !KINDS[kind][1] || KINDS[kind][1].includes(inp.type);
+// colour labels are free for the user to group inputs; none of them is a tally colour (red, green, amber)
+const TAGS = { sky: ['Sky', '#4AA8FF'], violet: ['Violet', '#9B7BFF'], pink: ['Pink', '#F277C6'], teal: ['Teal', '#2CC9C0'], sand: ['Sand', '#D9C39A'], slate: ['Slate', '#9FB0C0'] };
+let kind = 'all', tagSel = '';
+const inKind = inp => (!KINDS[kind][1] || KINDS[kind][1].includes(inp.type)) && (!tagSel || inp.tag === tagSel);
+function tagMenu(inp, btn) {
+  const old = $('#tagpop'); if (old) { const same = old.dataset.id === inp.id; old.remove(); if (same) return; }
+  const m = document.createElement('div'); m.id = 'tagpop'; m.dataset.id = inp.id; m.setAttribute('role', 'menu');
+  m.innerHTML = Object.entries(TAGS).map(([k, t]) => `<button role="menuitemradio" aria-checked="${inp.tag === k}" data-t="${k}" title="${t[0]}" aria-label="${t[0]}" style="--t:${t[1]}"></button>`).join('') + '<button class="none" role="menuitem" data-t="">None</button>';
+  const r = btn.getBoundingClientRect();
+  document.body.append(m);
+  m.style.left = Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, r.right - m.offsetWidth)) + 'px'; m.style.top = r.bottom + 4 + 'px';
+  const close = () => { m.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc1, true); };
+  const away = e => { if (!m.contains(e.target) && !btn.contains(e.target)) close(); };
+  const esc1 = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); btn.focus(); } };
+  document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', esc1, true);
+  m.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { inp.tag = b.dataset.t; close(); changed(); } });
+}
 function buildFilters() {
   const f = $('#filters');
   f.innerHTML = Object.entries(KINDS).map(([k, v]) => `<button data-kind="${k}">${v[0]} <i></i></button>`).join('');
   f.addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (b) { kind = b.dataset.kind; changed(); } });
+  $('#tagbar').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { tagSel = tagSel === b.dataset.t ? '' : b.dataset.t; changed(); } });
   const size = $('#tileSize'); let v = 190;
   try { v = +localStorage.getItem('tally-tile') || 190; } catch (e) { }
   const set = n => $('#cards').style.setProperty('--tile', n + 'px');
   size.value = v; set(v);
   size.addEventListener('input', () => { set(size.value); try { localStorage.setItem('tally-tile', size.value); } catch (e) { } });
 }
+let tagSig = '';
 function refreshFilters() {
+  const used = Object.keys(TAGS).filter(k => S.inputs.some(i => i.tag === k));
+  if (tagSel && !used.includes(tagSel)) tagSel = '';
+  const sig = used.join() + '|' + tagSel;
+  if (sig !== tagSig) { tagSig = sig; $('#tagbar').innerHTML = used.map(k => `<button data-t="${k}" class="${k === tagSel ? 'on' : ''}" aria-pressed="${k === tagSel}" title="Show only ${TAGS[k][0]}" aria-label="Show only ${TAGS[k][0]}" style="--t:${TAGS[k][1]}"></button>`).join(''); }
   $$('#filters [data-kind]').forEach(b => {
     const t = KINDS[b.dataset.kind][1], n = t ? S.inputs.filter(i => t.includes(i.type)).length : S.inputs.length;
     b.querySelector('i').textContent = n; b.classList.toggle('on', b.dataset.kind === kind); b.setAttribute('aria-pressed', b.dataset.kind === kind);
@@ -123,7 +152,7 @@ function buildCards() {
     cards.append(c);
     cardRefs.set(inp.id, {
       el: c, ctx: c.querySelector('canvas').getContext('2d', { alpha: false }), name: c.querySelector('.cname'), num: c.querySelector('.num'),
-      prog: c.querySelector('.prog i'), ptime: c.querySelector('.ptime'), item: c.querySelector('[data-r=item]'),
+      prog: c.querySelector('.prog i'), ptime: c.querySelector('.ptime'), item: c.querySelector('[data-r=item]'), meter: c.querySelector('.tmeter i'),
       btn: k => c.querySelector(`[data-a="${k}"]`)
     });
   }
@@ -140,6 +169,7 @@ function refreshCards(tl) {
     const onP = tl.pgm.has(inp.id), onV = tl.pvw.has(inp.id) && !onP;
     r.el.classList.toggle('pgm', onP); r.el.classList.toggle('pvw', onV);
     r.el.classList.toggle('hidden', !inKind(inp));
+    r.el.style.setProperty('--t', TAGS[inp.tag] ? TAGS[inp.tag][1] : 'transparent'); r.el.classList.toggle('tagged', !!TAGS[inp.tag]);
     r.num.textContent = k + 1;
     r.name.textContent = inp.name + (inp.rt.status && inp.rt.status !== 'Connecting' ? '' : '');
     r.name.title = inp.rt.status || inp.name;
@@ -168,6 +198,7 @@ function onCardClick(e) {
     case 'prev': nextItem(inp, -1); break;
     case 'next': nextItem(inp, 1); break;
     case 'edit': editInput(inp, false); break;
+    case 'tag': tagMenu(inp, btn); break;
     case 'ptz': ptzPad(inp); break;
     case 'go': auto.go(inp); break;
     case 'seek': { const r = btn.getBoundingClientRect(); seek(inp, clamp((e.clientX - r.left) / r.width, 0, 1)); break; }
@@ -297,6 +328,8 @@ export function updateMeters() {
     r.meter.classList.toggle('dim', !!inp && (inp.audio.mute || (inp.audio.afv && !tallyCache.pgm.has(id))));
   }
   $$('#busStrips .bstrip').forEach(el => { const x = A.bus.get(el.dataset.b); el.querySelector('.vmeter i').style.height = (100 - (x ? x.lv : 0) * 100).toFixed(1) + '%'; });
+  for (const [id, r] of cardRefs) if (r.meter) { const ch = A.ch.get(id); r.meter.style.height = (100 - (ch ? ch.lv : 0) * 100).toFixed(1) + '%'; }
+  $('#pmL').style.width = (100 - A.masterLv[0] * 100).toFixed(1) + '%'; $('#pmR').style.width = (100 - A.masterLv[1] * 100).toFixed(1) + '%';
   if (M.l) { M.l.style.height = (100 - A.masterLv[0] * 100).toFixed(1) + '%'; M.r.style.height = (100 - A.masterLv[1] * 100).toFixed(1) + '%'; }
 }
 
@@ -316,6 +349,8 @@ export function refreshUI() {
   const lit = (el, cls, on) => { el.className = el.className.replace(/\s(red|green|amber|white|blue|blink)\b/g, '') + (on ? ' ' + cls : ''); };
   lit($('#midAuto'), 'red', !!S.trans);
   lit($('#recBtn'), 'red', S.rec.state === 'live');
+  lit($('#mcBtn'), 'red', out.multiOn());
+  $('#saveBtn').title = S.project && S.project !== 'autosave' ? `Save "${S.project}" (Ctrl+S)` : 'Save this project (Ctrl+S)';
   lit($('#streamBtn'), S.stream.state === 'live' ? 'red' : 'amber', S.stream.state === 'live' || S.stream.state === 'starting');
   lit($('#extBtn'), 'white', out.externalOpen('pgm') || out.externalOpen('multi') || out.externalOpen('vertical'));
   $('#osdRec').classList.toggle('hidden', S.rec.state !== 'live');
@@ -333,14 +368,18 @@ export function refreshUI() {
   if (openRefresh) openRefresh();
 }
 let lastClock = '', fcount = 0;
-export function frameUI(fps) {
+let sys = null;
+async function pollSys() { try { const r = await fetch('/api/sys'); sys = r.ok ? await r.json() : null; } catch (e) { sys = null; } }
+export function frameUI(fps, ms = 0) {
   frameControls(replayBuffered());
   if (++fcount % 4) return;
   const d = new Date();
   const c = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
   if (c !== lastClock) {
     lastClock = c; $('#clock').textContent = c;
-    $('#chipFps').textContent = `${fps} fps · ${S.W}x${S.H}`;
+    const slow = fps && fps < S.fps * 0.85;
+    $('#chipFps').innerHTML = `<span class="${slow ? 'warn' : ''}">${fps} of ${S.fps} fps</span><span>Render ${ms.toFixed(1)} ms</span><span>Output ${S.W} × ${S.H}</span>` +
+      (sys ? `<span class="${sys.cpu > 90 ? 'warn' : ''}">Computer CPU ${sys.cpu}%</span><span>Free disk ${sys.free == null ? '--' : sys.free + ' GB'}</span>` : '');
     if (S.rec.state === 'live') { const s = fmtTime((Date.now() - S.rec.t0) / 1000, true); $('#osdRec').textContent = 'REC ' + s; $('#recBtn').textContent = 'Rec ' + s; }
     else $('#recBtn').textContent = 'Record';
     if (S.stream.state === 'live' || S.stream.state === 'starting') { const s = fmtTime((Date.now() - S.stream.t0) / 1000, true); $('#osdLive').textContent = 'LIVE ' + s; $('#streamBtn').textContent = (S.stream.state === 'live' ? 'Live ' : 'Connecting ') + s; }
@@ -1082,6 +1121,15 @@ function settingsDialog() {
 }
 
 /* ---------- projects ---------- */
+async function newProject() {
+  if (out.recording() || out.streaming()) { toast('Stop recording and streaming first.'); return; }
+  if (!confirm('Start an empty project? The current setup is replaced. Save it first if you want to keep it.')) return;
+  await load({ inputs: [], settings: { W: S.W, H: S.H, fps: S.fps } }); S.project = 'autosave'; changed();
+}
+async function saveCurrent() {
+  if (!S.project || S.project === 'autosave') { projectDialog(); return; }
+  try { await saveProject(S.project); toast('Saved ' + S.project); } catch (e) { toast('Could not save: ' + (e.message || e)); }
+}
 async function projectDialog() {
   const d = dlg('projDlg', 'wide');
   d.innerHTML = `<h2>Project</h2><div class="lcd">

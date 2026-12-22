@@ -244,6 +244,17 @@ function toStudio(msg) { const s = JSON.stringify(msg); let n = 0; each(c => c.r
 function toRole(roles, msg) { const s = typeof msg === 'string' ? msg : JSON.stringify(msg); each(c => roles.includes(c.role), c => c.send(s)); }
 function counts() { const n = { studio: 0, remote: 0, switcher: 0, guest: 0, tally: 0, output: 0 }; each(() => true, c => n[c.role]++); return n; }
 function pushCounts() { toStudio({ t: 'clients', counts: counts() }); }
+// load of this computer, for the studio's status line: CPU since the last call, and free space for recordings
+let cpuLast = null;
+async function sysLoad() {
+  let idle = 0, total = 0;
+  for (const c of os.cpus()) for (const [k, v] of Object.entries(c.times)) { total += v; if (k === 'idle') idle += v; }
+  const p = cpuLast; cpuLast = { idle, total };
+  const cpu = p && total > p.total ? Math.round(100 * (1 - (idle - p.idle) / (total - p.total))) : 0;
+  let free = null;
+  try { const f = await fsp.statfs(DIRS.rec); free = Math.round(f.bavail * f.bsize / 1e9); } catch { }
+  return { cpu, free };
+}
 function info() {
   return {
     name: cfg.name || os.hostname(), app: 'tally-studio', id: INSTANCE, ips: lanIps(), port: cfg.port, httpsPort: httpsUp ? cfg.httpsPort : null,
@@ -651,6 +662,7 @@ function ptzSend(o) {
 async function api(req, res, u, route) {
   const q = u.searchParams;
   if (route === 'info') return sendJson(res, info());
+  if (route === 'sys') return sendJson(res, await sysLoad());
   if (route === 'netin') return netIn(req, res, q);
   if (route === 'netin-error') { const st = netins.get(String(q.get('id') || '')); return sendJson(res, { error: st ? st.err.trim().split('\n').slice(-2).join(' ') : '' }); }
   if (route === 'ptz' && req.method === 'POST') {

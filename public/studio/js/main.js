@@ -117,7 +117,7 @@ document.addEventListener('keydown', e => {
 
 /* ---------- render loop (a worker timer keeps running when the tab is in the background) ---------- */
 const timer = new Worker(URL.createObjectURL(new Blob(['let iv;onmessage=e=>{clearInterval(iv);iv=setInterval(()=>postMessage(0),e.data)}'], { type: 'text/javascript' })));
-let frames = 0, fps = 0, fpsT = performance.now(), busy = false;
+let renderMs = 0, frames = 0, fps = 0, fpsT = performance.now(), busy = false;
 function tick() {
   if (busy) return;
   busy = true;
@@ -140,7 +140,8 @@ function tick() {
     if (S.trans || R.frame % 15 === 0) changed();
     frames++;
     if (now - fpsT >= 1000) { fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now; }
-    frameUI(fps);
+    renderMs += (performance.now() - now - renderMs) * 0.05;
+    frameUI(fps, renderMs);
   } catch (e) { console.error(e); }
   busy = false;
 }

@@ -56,7 +56,7 @@ function defaultName(type) {
 export function newInput(type, props = {}) {
   const t = props.title || {};
   const inp = {
-    id: uid(), name: '', type, color: '#0f5c6e', src: null, srcName: '', url: '', ptz: null, go: '', triggers: [],
+    id: uid(), name: '', type, tag: '', color: '#0f5c6e', src: null, srcName: '', url: '', ptz: null, go: '', triggers: [],
     loop: true, autoplay: true, restart: true,
     device: '', micDevice: '', withMic: true,
     layout: 'side', layers: [], bg: '#101418',

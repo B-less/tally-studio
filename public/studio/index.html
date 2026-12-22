@@ -16,7 +16,10 @@
   <header class="topbar">
     <div class="brand"><i class="pwr" id="pwr" aria-hidden="true"></i><b>TALLY</b><span>Studio</span></div>
     <nav class="menu" aria-label="Studio">
-      <button class="mb" id="projBtn">Project</button>
+      <button class="mb" id="newBtn" title="Start an empty project">New</button>
+      <button class="mb" id="projBtn" title="Open, import or export a project">Open</button>
+      <button class="mb" id="saveBtn" title="Save this project (Ctrl+S)">Save</button>
+      <i class="msep" aria-hidden="true"></i>
       <button class="mb" id="settingsBtn">Settings</button>
       <button class="mb" id="autoBtn" title="Scripts, shortcuts and MIDI">Automate</button>
       <button class="mb" id="connectBtn" title="Controller, tally, guest and API links">Connect</button>
@@ -27,7 +30,6 @@
       <span class="chip" id="chipSwitcher" title="Tally Switcher app connected over Wi-Fi">No switcher</span>
       <span class="chip" id="chipRemote">Remotes 0</span>
       <span class="chip" id="chipGuest">Guests 0</span>
-      <span class="chip mono" id="chipFps">-- fps</span>
       <span class="clock" id="clock">00:00:00</span>
     </div>
   </header>
@@ -48,12 +50,14 @@
       <div class="mhead"><b>Program</b><span class="mname" id="pgmName"></span>
         <span class="osd"><span class="badge rec hidden" id="osdRec">REC</span><span class="badge live hidden" id="osdLive">LIVE</span><span class="badge" id="osdTrans">Mix 1.00</span></span></div>
       <div class="screen"><canvas id="pgm" width="1280" height="720"></canvas></div>
+      <div class="pmeter" title="Program sound, left and right"><div><i id="pmL"></i></div><div><i id="pmR"></i></div></div>
     </div>
   </section>
 
   <section class="bin" aria-label="Inputs">
     <div class="bin-head">
       <div class="filters" id="filters" role="group" aria-label="Show inputs"></div>
+      <div class="tagbar" id="tagbar" role="group" aria-label="Show a colour label"></div>
       <span class="hint" id="binHint">Click for preview, double-click to cut. Drag to reorder.</span>
       <label class="tsize" title="Tile size"><span>Size</span><input type="range" id="tileSize" min="150" max="300" step="10" aria-label="Tile size"></label>
     </div>
@@ -74,15 +78,18 @@
       <button class="k" data-drawer="trans" aria-expanded="false">Transitions</button>
       <button class="k" data-drawer="ovl" aria-expanded="false">Overlays <i id="ovlCount"></i></button>
       <button class="k" data-drawer="rep" aria-expanded="false">Replay</button>
+      <button class="k" id="mixBtn" title="Show or hide the audio mixer">Mixer</button>
     </div>
     <div class="dgroup out">
       <div class="split"><button class="k" id="recBtn" title="Record program (R)">Record</button><button class="k cog" id="recCfg" aria-label="Recording settings and MultiCorder" title="Recording settings and MultiCorder">&#9881;</button></div>
+      <button class="k" id="mcBtn" title="Record chosen inputs to their own files at the same time">MultiCorder</button>
       <div class="split"><button class="k" id="streamBtn" title="Stream program">Stream</button><button class="k cog" id="streamCfg" aria-label="Stream settings" title="Stream settings">&#9881;</button></div>
       <div class="split"><button class="k" id="extBtn" title="Open program in its own window for a second screen or projector (X)">External</button><button class="k cog" id="extCfg" aria-label="Output windows: multiview, vertical" title="Output windows: multiview, vertical">&#9881;</button></div>
       <button class="k" id="cleanBtn" title="Full-screen program output (F)">Fullscreen</button>
       <button class="k" id="snapBtn" title="Save a still of program">Snapshot</button>
       <button class="k" id="scopesBtn" title="Waveform and vectorscope">Scopes</button>
     </div>
+    <div class="statline" id="chipFps" aria-label="Performance"></div>
   </footer>
 </div>
 

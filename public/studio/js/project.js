@@ -5,7 +5,7 @@ import { ensureBusValid } from './switcher.js';
 import { bus, changed, toast } from './util.js';
 import { cdLeft } from './render.js';
 
-const KEEP = ['id', 'name', 'type', 'color', 'src', 'srcName', 'url', 'ptz', 'go', 'triggers', 'loop', 'autoplay', 'restart', 'device', 'micDevice', 'withMic',
+const KEEP = ['id', 'name', 'type', 'tag', 'color', 'src', 'srcName', 'url', 'ptz', 'go', 'triggers', 'loop', 'autoplay', 'restart', 'device', 'micDevice', 'withMic',
   'layout', 'layers', 'bg', 'list', 'zoom', 'panX', 'panY', 'rot', 'flipH', 'flipV', 'cc', 'crop', 'chroma', 'audio', 'title'];
 let resolutionHook = () => { };
 export function onResolution(f) { resolutionHook = f; }
