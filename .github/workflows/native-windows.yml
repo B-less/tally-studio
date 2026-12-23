@@ -2,7 +2,6 @@ name: Tally Studio native Windows x64
 on:
   push:
     branches: ['native/phase1-windows']
-    paths: ['native/**', '.github/workflows/native-windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,10 +34,20 @@ jobs:
           git clone --depth 1 --branch 2026.06.24 https://github.com/microsoft/vcpkg.git D:\tally-vcpkg
           if ($LASTEXITCODE) { throw 'Could not download the pinned vcpkg release.' }
           D:\tally-vcpkg\bootstrap-vcpkg.bat -disableMetrics
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        id: restore
         with:
           path: D:\tally-cache
-          key: native-win2022-vcpkg-2026-06-24-ffmpeg-core-1
+          key: native-win2022-vcpkg-2026-06-24-ffmpeg-core-release-2
+      - name: Build Release dependencies
+        run: |
+          Add-Content -Path D:\tally-vcpkg\triplets\x64-windows.cmake -Value @('','set(VCPKG_BUILD_TYPE release)')
+          D:\tally-vcpkg\vcpkg.exe install 'ffmpeg[core,avcodec,avformat]:x64-windows' 'nlohmann-json:x64-windows' --disable-metrics
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        if: steps.restore.outputs.cache-hit != 'true'
+        with:
+          path: D:\tally-cache
+          key: native-win2022-vcpkg-2026-06-24-ffmpeg-core-release-2
       - name: Build engine, run CTest and publish WPF
         run: .\native\scripts\build.ps1 -VcpkgRoot D:\tally-vcpkg -SelfContained
       - name: Create and test installer
