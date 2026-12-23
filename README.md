@@ -84,7 +84,7 @@ The cog next to **Record** sets the quality, size, sound quality and file name. 
 Choose the output size in **Settings**: 540p, 720p, 1080p, 1440p or 4K (3840 x 2160). In the desktop app a C++ program, `tally-engine.exe`, takes the finished picture straight from graphics memory (Direct3D 11), scales it, and encodes H.264 on the graphics chip (Media Foundation: Intel, NVIDIA or AMD). Recordings and streams can be smaller than program, for example a 4K recording with a 1080p stream.
 
 - When the graphics chip cannot keep up, the monitors and tiles on screen are refreshed less often first, so the output stays as smooth as possible. If that is not enough, the studio says so and suggests a smaller size.
-- 4K at 30 fps needs a recent graphics chip. An Intel UHD 620 laptop (2019) records 1440p at a full 30 fps, but only about 24 different pictures a second in 4K.
+- 4K at 30 fps needs a recent graphics chip. An Intel UHD 620 laptop (2019) records 1440p at a full 30 fps, but only about 15 to 25 different pictures a second in 4K.
 - An hour of 4K recording takes about 18 GB, and about as much again for a moment while the file is finished.
 - If the engine is missing or stops, recording and streaming carry on with the browser's encoder. That one is too slow for 4K. Vertical 9:16 video, MultiCorder and the studio in a normal web browser always use it.
 
