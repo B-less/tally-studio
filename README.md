@@ -78,7 +78,7 @@ The cog next to **Record** sets the quality, size, sound quality and file name. 
 - Remote controller (`/remote/`), tally lights (`/remote/#tally`), WebRTC guests (`/guest/`, HTTPS).
 - Wi-Fi discovery: announces itself on UDP port 8089 so the Tally Switcher app can find it.
 - HTTP API: `/api/?Function=Cut`, `/api/state`, `/api/tally` (full function list under Help in the studio).
-- Projects: autosave, named saves, import/export.
+- Projects: autosave, named saves, import/export. When you close the desktop app with unsaved changes it asks whether to save them. Don't save goes back to the last saved version. Running clocks, tickers and switching between inputs do not count as changes.
 
 ## Network inputs
 Add input, then Network stream, and type the address:

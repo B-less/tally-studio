@@ -5,10 +5,10 @@ import { setup, resize, renderProgram, renderPreview, replayCapture, renderVerti
 import { step, ensureBusValid, cut, auto, quick, setPreview, setProgram, ovlToggle, toggleFtb, toggleNext, replayMark, replayPlay, replayLive } from './switcher.js';
 import { updateGains, updateLevels, ensureAudio, dropMinus } from './audio.js';
 import { activate, teardown, onGesture } from './media.js';
-import { buildUI, refreshUI, frameUI, renderThumbs, updateMeters, addDialog } from './ui.js';
+import { buildUI, refreshUI, frameUI, renderThumbs, updateMeters, addDialog, askBeforeClose } from './ui.js';
 import { startNet, onAddInput, kickGuest } from './net.js';
 import { toggleRecord, openExternal, programStream, resetProgramStream, frameMulti, frameRecord, videoTracks, warmEncoder } from './outputs.js';
-import { load, demoProject, fetchProject, startAutosave, onResolution } from './project.js';
+import { load, demoProject, fetchProject, startAutosave, onResolution, cleanBeforeReload, restoreClean } from './project.js';
 import { exec } from './commands.js';
 import { openScopes, toggleScopes } from './scopes.js';
 import { renderMultiview, multiviewStream } from './multiview.js';
@@ -65,7 +65,7 @@ onAddInput(inp => addInput(inp, { activated: true }));
 onResolution(setResolution);
 bus.on('change', refreshUI);
 window.TallyStudio = {
-  programStream, exec, S,
+  programStream, exec, S, askBeforeClose,
   // video for an output window: 'pgm', 'multi' or 'vertical'
   outputStream(view) {
     if (view === 'multi') return multiviewStream();
@@ -157,10 +157,13 @@ timer.onmessage = tick;
 /* ---------- start ---------- */
 (async () => {
   startNet();
+  const before = cleanBeforeReload();
   let data = null;
   try { data = await fetchProject('autosave'); } catch (e) { }
+  if (data && data.project) S.project = data.project;
   try { await load(data && Array.isArray(data.inputs) ? data : demoProject(), { quiet: false }); }
   catch (e) { console.error(e); await load(demoProject()); }
+  restoreClean(before);
   startAutosave();
   bindExec(exec);
   if (S.midiOn) enableMidi();

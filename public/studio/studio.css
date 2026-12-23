@@ -382,3 +382,5 @@ dialog.xwide{width:min(1060px,calc(100vw - 24px))}
 .liverow input[data-dur]{width:84px;min-height:34px;padding:0 8px;background:#111820;border:1px solid var(--lcd-line);border-radius:3px;color:var(--lcd-ink);font:400 15px/1 var(--mono)}
 .liverow input[type=range]{accent-color:var(--amber)}
 .liverow .lbtn{min-width:62px}
+.warnline{color:var(--amber-hot)} .warnline:empty{display:none}
+#closeDlg p{margin:0 0 10px} #closeDlg .lf{margin-bottom:10px}

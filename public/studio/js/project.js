@@ -12,7 +12,7 @@ export function onResolution(f) { resolutionHook = f; }
 
 export function serialize() {
   return {
-    app: 'tally-studio', version: 1, saved: new Date().toISOString(),
+    app: 'tally-studio', version: 1, saved: new Date().toISOString(), project: S.project,
     settings: {
       W: S.W, H: S.H, fps: S.fps, style: S.style, wipe: S.wipe, dip: S.dip, rate: S.rate,
       stinger: S.stinger, stingerCut: S.stingerCut, quick: S.quick, ftbAudio: S.ftbAudio, masterDb: S.masterDb,
@@ -65,7 +65,9 @@ export async function load(data, { quiet = false } = {}) {
   const fails = [];
   await Promise.all(S.inputs.map(i => activate(i).catch(() => fails.push(i.name))));
   if (fails.length && !quiet) toast('Some inputs need attention: ' + fails.join(', '), 7000);
-  lastSaved = JSON.stringify(serialize().inputs) + JSON.stringify(serialize().settings);
+  const now = serialize();
+  lastSaved = JSON.stringify(now.inputs) + JSON.stringify(now.settings);
+  markClean(now);
   changed();
 }
 
@@ -93,11 +95,13 @@ export async function listProjects() {
   try { const r = await fetch('/api/projects'); return r.ok ? r.json() : []; } catch (e) { return []; }
 }
 export async function saveProject(name) {
-  const body = JSON.stringify(serialize(), null, 1);
+  const data = Object.assign(serialize(), { project: name }), body = JSON.stringify(data, null, 1);
   localStorage.setItem('tally-project-' + name, body);
   const r = await fetch('/api/project?name=' + encodeURIComponent(name), { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
   if (!r.ok) throw new Error(await r.text());
   S.project = name;
+  markClean(data);
+  await writeAutosave(data);
   return true;
 }
 export async function fetchProject(name) {
@@ -110,21 +114,53 @@ export async function fetchProject(name) {
 }
 export async function deleteProject(name) { await fetch('/api/project?name=' + encodeURIComponent(name), { method: 'DELETE' }); localStorage.removeItem('tally-project-' + name); }
 
+/* ---------- unsaved changes ----------
+   "Clean" is the setup as it was opened or last saved. Things that move by themselves during a show do not count
+   as changes: running clocks and tickers, the position in a playlist or slideshow, and the page of the switcher. */
+let clean = null, cleanSig = '';
+const CLEAN_KEY = 'tally-clean';
+function signature(d) {
+  const c = JSON.parse(JSON.stringify({ i: d.inputs, s: d.settings }));
+  delete c.s.bank;
+  for (const i of c.i) {
+    if (i.list) delete i.list.index;
+    if (i.show) delete i.show.index;
+    for (const t of i.title ? [i.title, ...(i.title.items || [])] : []) { delete t.tk; if (t.cd) { delete t.cd.left; delete t.cd.t0; } }
+  }
+  return JSON.stringify(c);
+}
+function markClean(d) {
+  clean = d; cleanSig = signature(d);
+  try { sessionStorage.setItem(CLEAN_KEY, JSON.stringify(d)); } catch (e) { sessionStorage.removeItem(CLEAN_KEY); }
+}
+// after "Reload Studio" the changes made before it are still unsaved
+export const cleanBeforeReload = () => { try { return JSON.parse(sessionStorage.getItem(CLEAN_KEY) || 'null'); } catch (e) { return null; } };
+export function restoreClean(d) { if (d && Array.isArray(d.inputs) && d.settings) markClean(d); }
+export const unsaved = () => !!clean && signature(serialize()) !== cleanSig;
+async function writeAutosave(d) {
+  const body = JSON.stringify(d);
+  localStorage.setItem('tally-project-autosave', body);
+  await fetch('/api/project?name=autosave', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
+}
+/* The last thing before the app closes: what the next start opens. keep = the setup as it is now, otherwise the clean one. */
+export async function finishClosing(keep) {
+  closing = true; clearTimeout(saveTimer);
+  await writeAutosave(keep || !clean ? serialize() : Object.assign({}, clean, { project: S.project }));
+}
+
 /* ---------- autosave ---------- */
-let lastSaved = '', saveTimer = 0;
+let lastSaved = '', saveTimer = 0, closing = false;
 export function startAutosave() {
   bus.on('change', () => {
     // the studio reports changes all the time (meters, clocks), so wait at most 1.5 s instead of for a quiet moment
-    if (saveTimer) return;
+    if (saveTimer || closing) return;
     saveTimer = setTimeout(async () => {
-      saveTimer = 0;
+      saveTimer = 0; if (closing) return;
       const ser = serialize();
       const sig = JSON.stringify(ser.inputs) + JSON.stringify(ser.settings);
       if (sig === lastSaved) return;
       lastSaved = sig;
-      const body = JSON.stringify(ser);
-      localStorage.setItem('tally-project-autosave', body);
-      try { await fetch('/api/project?name=autosave', { method: 'POST', body, headers: { 'Content-Type': 'application/json' } }); } catch (e) { }
+      try { await writeAutosave(ser); } catch (e) { }
     }, 1500);
   });
 }

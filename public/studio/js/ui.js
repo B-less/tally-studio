@@ -8,7 +8,7 @@ import * as out from './outputs.js';
 import { renderThumb, pipRect, cdLeft, replayBuffered, vertical } from './render.js';
 import { exec, FUNCTIONS } from './commands.js';
 import { NET, kickGuest } from './net.js';
-import { serialize, load, demoProject, listProjects, saveProject, fetchProject, deleteProject } from './project.js';
+import { serialize, load, demoProject, listProjects, saveProject, fetchProject, deleteProject, unsaved, finishClosing } from './project.js';
 import { setupCanvas, openCanvas, canEdit } from './canvas.js';
 import { titleParts, fromTemplate, liveParts, FIELDS, cdRun, cdReset, cdSet, parseTime, tickerRun, tickerOn } from './design.js';
 import { buildControls, refreshControls, frameControls } from './controls.js';
@@ -1275,6 +1275,39 @@ async function newProject() {
 async function saveCurrent() {
   if (!S.project || S.project === 'autosave') { projectDialog(); return; }
   try { await saveProject(S.project); toast('Saved ' + S.project); } catch (e) { toast('Could not save: ' + (e.message || e)); }
+}
+/* The desktop app calls this when its window is being closed. Resolves to true when it may close. */
+export async function askBeforeClose() {
+  if (!unsaved()) { try { await finishClosing(true); } catch (e) { } return true; }
+  const named = S.project && S.project !== 'autosave', taken = (await listProjects()).map(n => n.toLowerCase());
+  const day = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  let name = `Show ${day}`; for (let k = 2; taken.includes(name.toLowerCase()); k++) name = `Show ${day} (${k})`;
+  const d = dlg('closeDlg');
+  d.innerHTML = `<h2>Save before closing?</h2><div class="lcd">
+    <p>${named ? `You changed <b>${esc(S.project)}</b> since it was last saved.` : 'This project has changes that are not saved.'}</p>
+    ${named ? '' : `<label class="lf">Name <input type="text" id="qName" maxlength="60" value="${esc(name)}"></label>`}
+    <p class="hint">Don't save goes back to the ${named ? 'last saved version' : 'setup you started with'}. Recordings and media files are always kept.</p>
+    <p class="hint warnline" id="qMsg" role="alert"></p>
+  </div><div class="row-end"><button class="k sp" id="qCancel">Cancel</button><button class="k" id="qNo">Don't save</button><button class="k green" id="qYes">Save</button></div>`;
+  return new Promise(res => {
+    let sure = '';
+    const say = m => { $('#qMsg', d).textContent = m; }, end = ok => { d._onClose = null; if (d.open) d.close(); res(ok); };
+    const hold = on => d.querySelectorAll('button').forEach(b => { b.disabled = on; });
+    const save = async () => {
+      const n = named ? S.project : $('#qName', d).value.trim().replace(/[^\w.\- ()]/g, '_');
+      if (!n || /^\.+$/.test(n) || n.toLowerCase() === 'autosave') { say('Type a name for this project.'); $('#qName', d).focus(); return; }
+      if (!named && taken.includes(n.toLowerCase()) && sure !== n) { sure = n; say(`There is already a project called "${n}". Press Save again to replace it.`); return; }
+      hold(true);
+      try { await saveProject(n); await finishClosing(true); end(true); } catch (e) { hold(false); say('Could not save: ' + (e.message || e)); }
+    };
+    $('#qYes', d).addEventListener('click', save);
+    $('#qNo', d).addEventListener('click', async () => { hold(true); try { await finishClosing(false); } catch (e) { } end(true); });
+    $('#qCancel', d).addEventListener('click', () => end(false));
+    if (!named) $('#qName', d).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+    d._onClose = () => end(false); // Escape
+    d.showModal();
+    if (named) $('#qYes', d).focus(); else $('#qName', d).select();
+  });
 }
 async function projectDialog() {
   const d = dlg('projDlg', 'wide');

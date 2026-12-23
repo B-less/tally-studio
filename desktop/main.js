@@ -68,6 +68,7 @@ function createWindow() {
   win = new BrowserWindow(pageOptions({ width: 1600, height: 960, minWidth: 1024, minHeight: 640, show: false, title: 'Tally Studio' }));
   win.once('ready-to-show', () => { win.maximize(); win.show(); });
   win.on('close', onClose);
+  win.on('query-session-end', () => { quitting = true; }); // Windows is shutting down: the autosave has the setup
   win.on('closed', () => { win = null; });
   win.loadFile(path.join(__dirname, 'loading.html'));
   if (info) showStudio();
@@ -159,9 +160,35 @@ function choose(sources) {
 }
 
 /* ---------------- closing ---------------- */
+let asking = false;
+// Asks in the studio page whether to save. A page that has crashed or hangs must not keep the app open.
+async function mayClose() {
+  const wc = win && win.webContents;
+  if (!wc || wc.isCrashed() || !isLocal(wc.getURL())) return true;
+  const answer = wc.executeJavaScript('!!(window.TallyStudio && TallyStudio.askBeforeClose)').catch(() => false);
+  for (;;) {
+    const alive = await Promise.race([answer, new Promise(r => setTimeout(r, 8000, 'busy'))]);
+    if (alive === true) break;
+    if (alive === false) return true; // the studio never got as far as opening a project
+    const r = await dialog.showMessageBox(win, {
+      type: 'warning', title: 'Tally Studio', buttons: ['Wait', 'Close without saving'], defaultId: 0, cancelId: 0, noLink: true,
+      message: 'Tally Studio is not responding.', detail: 'Wait for it if you have changes to save.'
+    });
+    if (r.response === 1) return true;
+  }
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  const gone = new Promise(r => wc.once('render-process-gone', () => r(true)));
+  return Promise.race([wc.executeJavaScript('TallyStudio.askBeforeClose()').catch(() => true), gone]);
+}
 async function onClose(e) {
   if (quitting) return;
   e.preventDefault();
+  if (asking) { win.focus(); return; }
+  asking = true;
+  try { await closeApp(); } finally { asking = false; }
+}
+async function closeApp() {
   const b = server ? server.busy() : {};
   const doing = [b.record && 'recording', b.stream && 'streaming', b.multi && 'recording inputs (MultiCorder)'].filter(Boolean);
   if (doing.length) {
@@ -172,6 +199,7 @@ async function onClose(e) {
     });
     if (r.response !== 0) return;
   }
+  if (!(await mayClose())) return;
   quitting = true;
   try { if (server) await server.shutdown(); } catch { }
   app.quit();
