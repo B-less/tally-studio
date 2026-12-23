@@ -1,6 +1,6 @@
 // Program outputs: record (server or browser), stream (server FFmpeg), snapshot, external output window.
 import { S, getInput } from './state.js';
-import { A, ensureAudio, busStream, inputTap } from './audio.js';
+import { A, ensureAudio, busStream, inputTap, pcmTap } from './audio.js';
 import { R, drawSource, vertical, renderVertical } from './render.js';
 import { changed, toast, download, stamp, upload } from './util.js';
 
@@ -16,6 +16,49 @@ export function programStream() {
   return pgmStream;
 }
 export function resetProgramStream() { pgmStream = null; }
+
+/* ---------- the C++ video engine (desktop app only) ----------
+   Program is drawn in the hidden output window that opened the studio (see setup in render.js); the engine takes it from
+   there on the graphics chip. The studio itself only sends the sound. Vertical video still uses the browser's encoder. */
+export const ENG = { info: null, bad: '', users: 0, save: 0, calm: 0, real: 0, poor: 0, told: false };
+const ENG_KEY = 'tally-engine';
+export const engineWanted = () => localStorage.getItem(ENG_KEY) !== 'off';
+export function setEngineWanted(on) { localStorage.setItem(ENG_KEY, on ? 'on' : 'off'); if (on) ENG.bad = ''; }
+export function setEngineInfo(i) { ENG.info = i || null; }
+export function outputCanvas() { try { return window.opener && window.opener.tallyOut || null; } catch (e) { return null; } }
+export const engineOn = (video, h = S.H) => !!(ENG.info && ENG.info.ok && !ENG.bad && engineWanted() && outputCanvas() && video !== 'vertical' && h <= ENG.info.max && S.H <= 2160);
+const engineSize = h => { h = h && h < S.H ? h : S.H; return { srcW: S.W, srcH: S.H, w: Math.round(h * S.W / S.H / 2) * 2, h: h - h % 2, fps: S.fps }; };
+/* Putting pictures on screen takes the same graphics chip as the output. When the engine has to repeat pictures because
+   new ones come too late, the monitors and tiles are refreshed less often (ENG.save 0-3), so viewers get the smooth picture. */
+const seen = new Map();
+export function engineStats(m) {
+  const p = seen.get(m.id); seen.set(m.id, m); if (!p || m.encoded <= p.encoded) return;
+  const rep = (m.repeated - p.repeated + m.dropped - p.dropped) / S.fps;
+  ENG.real = Math.max(0, m.encoded - p.encoded - (m.repeated - p.repeated)); // different pictures in the last second
+  ENG.poor = ENG.save === 3 && ENG.real < S.fps * 0.8 ? ENG.poor + 1 : 0;
+  if (ENG.poor === 8 && !ENG.told) {
+    ENG.told = true; const lower = S.H > 1440 ? '1440p or 1080p' : S.H > 1080 ? '1080p' : S.H > 720 ? '720p' : 'a lower frame rate';
+    toast(`This computer manages about ${ENG.real} of ${S.fps} pictures a second at ${S.H === 2160 ? '4K' : S.H + 'p'}, so movement will not look smooth. Choose ${lower} in Settings for a smooth picture.`, 12000);
+  }
+  if (rep > 0.1) { ENG.save = Math.min(3, ENG.save + 1); ENG.calm = 0; }
+  else if (rep < 0.04 && ENG.save && ++ENG.calm > 60) { ENG.save--; ENG.calm = 0; }
+}
+// is it this frame's turn? what: 'mon' (preview and program monitors) or 'tile'
+export const onScreen = (what, frame) => { const n = ENG.users ? ENG.save : 0; return frame % (what === 'mon' ? [1, 2, 3, 4][n] : [2, 4, 8, 15][n]) === 0; };
+// stands in for a MediaRecorder: sends the sound on channel ch until it is stopped
+function engineRecorder(ch, audio) {
+  ENG.users++;
+  const off = pcmTap(audio, (at, buf) => { const u = new Uint8Array(buf.byteLength + 9); u[0] = ch; new DataView(u.buffer).setFloat64(1, at, true); u.set(new Uint8Array(buf), 9); if (link) link.sendBinary(u); });
+  return { state: 'recording', onstop: null, stop() { if (this.state === 'inactive') return; this.state = 'inactive'; if (--ENG.users === 0) { Object.assign(ENG, { save: 0, calm: 0, real: 0, poor: 0, told: false }); seen.clear(); } off(); if (this.onstop) this.onstop(); } };
+}
+// the engine broke: carry on with the browser's encoder
+export function engineFailed(m) {
+  if (ENG.bad) return;
+  ENG.bad = m.msg || 'It stopped'; console.error('Video engine:', ENG.bad);
+  toast(`The video engine stopped (${ENG.bad.replace(/\.$/, '')}). Carrying on with the browser's encoder.`, 9000);
+  if (strRT.mr && strRT.mr.engine) restartStream();
+  if (REC.on && REC.segs.some(s => s.mr.engine)) { stopRecord(); setTimeout(startRecord, 800); }
+}
 
 function pick(types) { return types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || ''; }
 // video: 'pgm' (program) or 'vertical' (9:16); audio: 'M' (master) or a bus A–G
@@ -54,7 +97,7 @@ function sendChunk(ch, ok = () => true) {
 // One or two files at once (main and second), each with its own recorder and data channel. The server cuts them into parts
 // afterwards if asked: starting another encoder during a show would freeze the picture for a moment.
 const REC = { on: false, server: false, segs: [], base: '', ch: 41, open: 0 };
-export const recMbps = o => +o.mbps || (((+o.size || S.H) >= 1080) ? 12 : (+o.size || S.H) >= 720 ? 8 : 4);
+export const recMbps = o => { const h = +o.size || S.H; return +o.mbps || (h >= 2160 ? 40 : h >= 1440 ? 24 : h >= 1080 ? 12 : h >= 720 ? 8 : 4); };
 const cleanBase = n => String(n || '').replace(/[^\w\- ]/g, '_').trim().slice(0, 40) || 'tally';
 // a smaller or larger copy of program or vertical, redrawn every frame
 function sizedTracks(video, size) {
@@ -66,18 +109,25 @@ function sizedTracks(video, size) {
   return { cv, tracks: cv.captureStream(S.fps).getVideoTracks() };
 }
 export function frameRecord() { for (const s of REC.segs) if (s.cv) s.cv._x.drawImage(s.cv._src(), 0, 0, s.cv.width, s.cv.height); }
-const REC_TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,opus', 'video/mp4', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+const REC_TYPES = ['video/mp4;codecs=avc1.640033,mp4a.40.2', 'video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,opus', 'video/mp4', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
 // The first use of the video encoder after the app opens drops most frames for a few seconds while it loads.
 // Run it once on the same picture and sound a recording uses and throw the result away, so the first real recording is smooth from the start.
 export function warmEncoder() {
-  if (REC.on || typeof MediaRecorder === 'undefined' || !['off', 'error', undefined].includes(S.stream.state)) return;
+  if (REC.on || engineOn('pgm') || typeof MediaRecorder === 'undefined' || !['off', 'error', undefined].includes(S.stream.state)) return;
   try {
     const au = busStream('M'), mr = new MediaRecorder(new MediaStream([...videoTracks('pgm'), ...(au ? au.getAudioTracks() : [])]), { mimeType: pick(REC_TYPES), videoBitsPerSecond: recMbps(S.rec.opts) * 1e6, videoKeyFrameIntervalDuration: 2000 });
     mr.start(1000); setTimeout(() => { if (mr.state !== 'inactive') mr.stop(); }, 5000);
   } catch (e) { }
 }
 function openSeg(second) {
-  const o = S.rec.opts, q = second ? o.second : o, server = REC.server;
+  const o = S.rec.opts, q = second ? o.second : o, server = REC.server, pic = second ? q.video : S.rec.video || 'pgm';
+  if (server && engineOn(pic, +q.size || S.H)) {
+    const ch = REC.ch; REC.ch = REC.ch >= 72 ? 41 : REC.ch + 1;
+    link.send({ t: 'record-start', opts: { ch, engine: { ...engineSize(+q.size), kbit: recMbps(q) * 1000 }, name: REC.base + (second ? '-second' : ''), abit: o.abit || 192, wav: !!o.wav && !second, split: +o.split || 0 } });
+    const mr = engineRecorder(ch, (second ? q.audio : S.rec.audio) || 'M'); mr.engine = true;
+    mr.onstop = () => { if (link) link.send({ t: 'record-stop', ch }); REC.open--; };
+    REC.open++; REC.segs.push({ mr, second, chunks: [] }); return;
+  }
   const mime = pick(REC_TYPES);
   const v = sizedTracks(second ? q.video : S.rec.video || 'pgm', +q.size || 0), au = busStream((second ? q.audio : S.rec.audio) || 'M');
   const mr = new MediaRecorder(new MediaStream([...v.tracks, ...(au ? au.getAudioTracks() : [])]), { mimeType: mime, videoBitsPerSecond: recMbps(q) * 1e6, audioBitsPerSecond: (o.abit || 192) * 1000, videoKeyFrameIntervalDuration: 2000 });
@@ -123,7 +173,8 @@ export const STREAM_DESTS = 5;
 export function streamSettings() {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(DEST_KEY) || 'null'); } catch (e) { }
-  const o = Object.assign({ dests: [], vbit: 4500, abit: 160, preset: 'veryfast', encode: 'x264', remember: true, auto: true, video: 'pgm', audio: 'M' }, s || {});
+  const o = Object.assign({ dests: [], vbit: 4500, abit: 160, preset: 'veryfast', encode: 'gpu', size: 0, remember: true, auto: true, video: 'pgm', audio: 'M', v: 2 }, s || {});
+  if (s && !s.v && o.encode === 'x264') o.encode = 'gpu'; // it was simply the default before there was a choice
   while (o.dests.length < STREAM_DESTS) o.dests.push({ url: '', key: '' });
   o.dests = o.dests.slice(0, STREAM_DESTS);
   return o;
@@ -177,12 +228,14 @@ export function ladderFor(vbit) {
   }
   return out;
 }
-export const heightFor = vbit => vbit >= 2500 ? 0 : vbit >= 1500 ? 720 : vbit >= 900 ? 480 : 360;
+export const heightFor = vbit => vbit >= 13000 ? 0 : vbit >= 8000 ? 1440 : vbit >= 2500 ? 1080 : vbit >= 1500 ? 720 : vbit >= 900 ? 480 : 360;
 const mbps = v => (v / 1000).toFixed(1).replace(/\.0$/, '') + ' Mbps';
 function qualityLabel() {
-  const v = AQ.ladder[AQ.rung], h = AQ.settings && AQ.settings.encode !== 'copy' ? heightFor(v) : 0;
+  const v = AQ.ladder[AQ.rung], h = AQ.settings && AQ.settings.encode !== 'copy' ? streamHeight(AQ.settings, v) : 0;
   return mbps(v) + (h && h < S.H ? `, ${h}p` : '');
 }
+// lines to send: the size you chose, less when the bitrate is too low for it; 0 = same as program
+const streamHeight = (s, vbit) => { const a = [+s.size || 0, heightFor(vbit)].filter(Boolean); return a.length ? Math.min(...a) : 0; };
 function showAuto() {
   S.stream.auto = AQ.settings && AQ.on ? { label: qualityLabel(), lowered: AQ.rung > 0, target: mbps(AQ.ladder[0]) } : null;
 }
@@ -195,6 +248,15 @@ function beginStream(restart) {
   if (!s || !link || !link.open) return false;
   const vbit = AQ.ladder[AQ.rung];
   const dests = s.dests.map(d => ({ url: joinUrl(d) })).filter(d => d.url);
+  const high = streamHeight(s, vbit), abit = vbit < 1000 ? Math.min(s.abit, 96) : s.abit;
+  if (s.encode === 'gpu' && engineOn(s.video)) {
+    link.send({ t: 'stream-start', opts: { dests, vbit, abit, fps: S.fps, engine: engineSize(high), restart: !!restart } });
+    const gen = ++strRT.gen, mr = engineRecorder(1, s.audio); mr.engine = true; strRT.mr = mr;
+    mr.onstop = () => { if (gen !== strRT.gen) return; strRT.mr = null; endAuto(); if (link) link.send({ t: 'stream-stop' }); };
+    Object.assign(AQ, { base: null, drops: 0, dropAt: [], bad: 0, good: 0, since: Date.now(), liveAt: 0 }); S.stream.behind = null;
+    showAuto();
+    return true;
+  }
   const h264 = pick(['video/webm;codecs=h264,opus', 'video/x-matroska;codecs=avc1,opus']);
   const mime = h264 || pick(['video/webm;codecs=vp8,opus', 'video/webm']);
   const copy = s.encode === 'copy' && !!h264;
@@ -205,8 +267,8 @@ function beginStream(restart) {
   try { mr = recorder(1, mime, bits, sendChunk(1, () => gen === strRT.gen), { video: s.video, audio: s.audio }); }
   catch (e) { toast('Streaming could not start: ' + e.message); return false; }
   strRT.mr = mr;
-  link.send({ t: 'stream-start', opts: { dests, vbit, abit: vbit < 1000 ? Math.min(s.abit, 96) : s.abit, fps: S.fps, preset: s.preset,
-    encode: s.encode, codec: h264 ? 'h264' : 'vp8', maxh: copy ? 0 : heightFor(vbit), restart: !!restart } });
+  link.send({ t: 'stream-start', opts: { dests, vbit, abit, fps: S.fps, preset: s.preset,
+    encode: s.encode, codec: h264 ? 'h264' : 'vp8', maxh: copy ? 0 : high, restart: !!restart } });
   mr.onstop = () => { if (gen !== strRT.gen) return; strRT.mr = null; endAuto(); setTimeout(() => link && link.send({ t: 'stream-stop' }), 300); };
   mr.start(100);
   Object.assign(AQ, { base: null, drops: 0, dropAt: [], bad: 0, good: 0, since: Date.now(), liveAt: 0 }); S.stream.behind = null;

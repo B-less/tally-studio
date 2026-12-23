@@ -80,6 +80,16 @@ The cog next to **Record** sets the quality, size, sound quality and file name. 
 - HTTP API: `/api/?Function=Cut`, `/api/state`, `/api/tally` (full function list under Help in the studio).
 - Projects: autosave, named saves, import/export. When you close the desktop app with unsaved changes it asks whether to save them. Don't save goes back to the last saved version. Running clocks, tickers and switching between inputs do not count as changes.
 
+## 4K and the video engine
+Choose the output size in **Settings**: 540p, 720p, 1080p, 1440p or 4K (3840 x 2160). In the desktop app a C++ program, `tally-engine.exe`, takes the finished picture straight from graphics memory (Direct3D 11), scales it, and encodes H.264 on the graphics chip (Media Foundation: Intel, NVIDIA or AMD). Recordings and streams can be smaller than program, for example a 4K recording with a 1080p stream.
+
+- When the graphics chip cannot keep up, the monitors and tiles on screen are refreshed less often first, so the output stays as smooth as possible. If that is not enough, the studio says so and suggests a smaller size.
+- 4K at 30 fps needs a recent graphics chip. An Intel UHD 620 laptop (2019) records 1440p at a full 30 fps, but only about 24 different pictures a second in 4K.
+- An hour of 4K recording takes about 18 GB, and about as much again for a moment while the file is finished.
+- If the engine is missing or stops, recording and streaming carry on with the browser's encoder. That one is too slow for 4K. Vertical 9:16 video, MultiCorder and the studio in a normal web browser always use it.
+
+What is written in what: the engine in **C++** (`engine/`), the server, studio pages and desktop window in **JavaScript**, the Android controller in **Java**; streaming and MP4 files use **FFmpeg** (C). `node build-engine.js` compiles the engine; it needs Microsoft's free C++ Build Tools.
+
 ## Network inputs
 Add input, then Network stream, and type the address:
 - `srt://192.168.1.50:9000` connects to a sender; `srt://0.0.0.0:9000?mode=listener` waits for one to connect to this computer.
@@ -101,7 +111,7 @@ Titles with more than one countdown or ticker take `Part`, its name on the canva
 MIDI faders can pass their value: `SetVolume Input=1 Value={db}`.
 
 ## Settings
-`config.json`: `name` (shown in the Tally Switcher, defaults to the computer name), ports, `discoveryPort` (0 turns Wi-Fi discovery off), a `pin` for remotes and switchers, the `ffmpeg` path, `iceServers` for guests outside your network.
+`config.json`: `name` (shown in the Tally Switcher, defaults to the computer name), ports, `discoveryPort` (0 turns Wi-Fi discovery off), a `pin` for remotes and switchers, the `ffmpeg` path, `engine` (`false` turns the C++ video engine off), `iceServers` for guests outside your network.
 
 ## Limits
 Compositing runs in the browser, so there is no NDI or OMT, no SDI/capture-card output and no built-in virtual webcam (capture an output window in OBS for one). Zoom calls, PowerPoint and web pages can't be inputs directly; share them with Screen instead. Guests outside your network need port forwarding or a TURN server.

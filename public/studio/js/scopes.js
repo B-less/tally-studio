@@ -35,7 +35,7 @@ function build() {
 
 const wave = new Uint16Array(256 * 160), vec = new Uint16Array(160 * 160);
 function draw() {
-  const cv = which === 'pgm' ? R.pgm : R.pvw;
+  const cv = which === 'pgm' ? R.mon || R.pgm : R.pvw;
   if (!cv || !box) return;
   sx.drawImage(cv, 0, 0, SW, SH);
   const d = sx.getImageData(0, 0, SW, SH).data;

@@ -5,6 +5,7 @@ const { app, BrowserWindow, Menu, dialog, shell, session, desktopCapturer, ipcMa
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
+const Engine = require('./engine.js');
 
 app.setAppUserModelId('app.tally.studio');
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
@@ -64,12 +65,47 @@ const pageOptions = extra => Object.assign({
   webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false, spellcheck: false }
 }, extra);
 
-function createWindow() {
-  win = new BrowserWindow(pageOptions({ width: 1600, height: 960, minWidth: 1024, minHeight: 640, show: false, title: 'Tally Studio' }));
-  win.once('ready-to-show', () => { win.maximize(); win.show(); });
+/* The C++ video engine reads program from a hidden window's shared graphics texture. That hidden window opens the studio
+   window (not the other way round: a hidden child window gets no shared texture), so the two share one process and the
+   studio can draw into it directly. Without the engine the studio opens on its own and records with the browser's encoder. */
+const ENGINE_EXE = [path.join(process.resourcesPath || '', 'engine', 'tally-engine.exe'), path.join(__dirname, '..', 'vendor', 'engine', 'tally-engine.exe')].find(f => fs.existsSync(f));
+let engine = null, output = null, splash = null;
+const MAIN = { width: 1600, height: 960, minWidth: 1024, minHeight: 640, show: false, title: 'Tally Studio' };
+function openWithEngine() {
+  splash = new BrowserWindow({ width: 420, height: 300, frame: false, resizable: false, show: false, backgroundColor: BG, icon: ICON, title: 'Tally Studio' });
+  splash.once('ready-to-show', () => splash && splash.show());
+  splash.loadFile(path.join(__dirname, 'loading.html'));
+  const go = async () => {
+    try {
+      engine = new Engine(ENGINE_EXE); server.setEngine(engine);
+      output = new BrowserWindow({ width: 1280, height: 720, show: false, frame: false, skipTaskbar: true, enableLargerThanScreen: true, title: 'Tally output',
+        webPreferences: Object.assign(pageOptions().webPreferences, { offscreen: { useSharedTexture: true, deviceScaleFactor: 1 } }) });
+      engine.attach(output);
+      output.webContents.setWindowOpenHandler(() => ({ action: 'allow', createWindow: o => {
+        win = new BrowserWindow(Object.assign({}, o, pageOptions(MAIN), { x: undefined, y: undefined, webPreferences: Object.assign({}, o.webPreferences, pageOptions().webPreferences, { offscreen: false }) }));
+        prepare(); return win.webContents;
+      } }));
+      const base = `http://localhost:${server.cfg.port}`;
+      await output.loadURL(base + '/engine/output.html');
+      if (!await output.webContents.executeJavaScript(`!!window.open(${JSON.stringify(info.studio)}, 'tally-studio')`, true) || !win) throw new Error('no window');
+      afterOpen();
+    } catch (e) { // anything wrong here must not keep the studio from opening
+      console.error('Video engine:', e.message);
+      if (!win) { win = new BrowserWindow(pageOptions(MAIN)); prepare(); showStudio(); }
+    }
+  };
+  if (info) go(); else server.events.once('ready', () => setImmediate(go));
+}
+function prepare() {
+  win.once('ready-to-show', () => { win.maximize(); win.show(); if (splash) { splash.destroy(); splash = null; } });
   win.on('close', onClose);
   win.on('query-session-end', () => { quitting = true; }); // Windows is shutting down: the autosave has the setup
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; if (engine) engine.close(); if (output && !output.isDestroyed()) output.destroy(); });
+}
+function createWindow() {
+  if (ENGINE_EXE && server.cfg.engine !== false) return openWithEngine();
+  win = new BrowserWindow(pageOptions(MAIN));
+  prepare();
   win.loadFile(path.join(__dirname, 'loading.html'));
   if (info) showStudio();
 }
@@ -77,6 +113,9 @@ function createWindow() {
 function showStudio() {
   if (!win) return;
   win.loadURL(info.studio);
+  afterOpen();
+}
+function afterOpen() {
   Promise.resolve(info.ffmpeg ? null : ffmpegNotice()).then(() => setTimeout(firewallCheckAtStart, 2500));
 }
 
@@ -94,7 +133,7 @@ app.on('web-contents-created', (_e, wc) => {
     if (/^https?:/i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-  wc.on('did-create-window', w => w.setMenu(null));
+  wc.on('did-create-window', w => { if (w !== win) w.setMenu(null); });
   wc.on('will-navigate', (e, url) => {
     if (isLocal(url) || url.startsWith('file:')) return;
     e.preventDefault();

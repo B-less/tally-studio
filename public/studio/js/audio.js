@@ -44,6 +44,30 @@ export function busStream(b) {
   if (!b || b === 'M') return A.recDest.stream;
   const x = A.bus.get(b); return x ? x.dest.stream : A.recDest.stream;
 }
+// A bus as raw 16-bit sound for the video engine: f(when it was made, ArrayBuffer) about 47 times a second. Returns a function that stops it.
+let pcmReady = null;
+const PCM = `registerProcessor('tally-pcm', class extends AudioWorkletProcessor {
+  constructor() { super(); this.b = new Int16Array(2048); this.n = 0; }
+  process(inp) {
+    const l = inp[0][0], r = inp[0][1] || l;
+    for (let i = 0; i < 128; i++) {
+      this.b[this.n++] = l ? Math.max(-1, Math.min(1, l[i])) * 32767 : 0; this.b[this.n++] = r ? Math.max(-1, Math.min(1, r[i])) * 32767 : 0;
+      if (this.n === 2048) { this.port.postMessage([Date.now(), this.b.buffer], [this.b.buffer]); this.b = new Int16Array(2048); this.n = 0; }
+    }
+    return true;
+  }
+});`;
+export function pcmTap(b, f) {
+  let node = null, src = null, off = false; const ac = ensureAudio(); if (!ac || !ac.audioWorklet) return () => { };
+  pcmReady = pcmReady || ac.audioWorklet.addModule(URL.createObjectURL(new Blob([PCM], { type: 'text/javascript' })));
+  pcmReady.then(() => {
+    if (off) return;
+    src = !b || b === 'M' ? A.master : (A.bus.get(b) || { out: A.master }).out;
+    node = new AudioWorkletNode(ac, 'tally-pcm', { channelCount: 2, channelCountMode: 'explicit' });
+    node.port.onmessage = e => f(e.data[0], e.data[1]); src.connect(node); node.connect(ac.destination); // its own output is silent
+  }).catch(e => console.error('Sound for the video engine:', e));
+  return () => { off = true; if (node) { try { src.disconnect(node); node.disconnect(); } catch (e) { } node.port.onmessage = null; } };
+}
 function routeListen(src) {
   try { A.master.disconnect(A.monitor); } catch (e) { }
   for (const x of A.bus.values()) { try { x.out.disconnect(A.monitor); } catch (e) { } }

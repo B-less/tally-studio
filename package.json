@@ -1,7 +1,7 @@
 {
   "name": "tally-studio",
   "productName": "Tally Studio",
-  "version": "1.4.3",
+  "version": "2.0.0",
   "description": "Live production studio with switcher, overlays, titles, audio mixer, replay, streaming, recording, remote guests and a remote controller.",
   "author": "Tally Studio",
   "private": true,
@@ -10,7 +10,8 @@
     "app": "electron .",
     "dist": "electron-builder --win --publish never",
     "start": "node server.js",
-    "build-exe": "node build-exe.js"
+    "build-exe": "node build-exe.js",
+    "engine": "node build-engine.js"
   },
   "engines": {
     "node": ">=18"
@@ -37,9 +38,16 @@
       {
         "from": "vendor/ffmpeg",
         "to": "ffmpeg"
+      },
+      {
+        "from": "vendor/engine",
+        "to": "engine",
+        "filter": [
+          "tally-engine.exe"
+        ]
       }
     ],
-    "beforePack": "./get-ffmpeg.js",
+    "beforePack": "./before-pack.js",
     "asar": false,
     "win": {
       "target": [

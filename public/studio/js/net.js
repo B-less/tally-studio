@@ -8,7 +8,7 @@ import { exec } from './commands.js';
 import { setStream, teardown } from './media.js';
 import { A, minusFor, dropMinus, hasAudio } from './audio.js';
 import { R, cdLeft, replayBuffered } from './render.js';
-import { setLink, onOutStatus, programStream } from './outputs.js';
+import { setLink, onOutStatus, programStream, setEngineInfo, engineFailed, engineStats } from './outputs.js';
 
 export let link = null;
 export const NET = { status: 'connecting', info: null };
@@ -20,7 +20,7 @@ export function startNet() {
     name: 'Studio',
     onStatus: (st, m) => {
       NET.status = st;
-      if (st === 'open') NET.info = m.info;
+      if (st === 'open') { NET.info = m.info; setEngineInfo(m.info.engine); }
       if (st === 'denied') toast(m.reason || 'The server refused this studio.', 10000);
       if (st === 'closed') { S.clients = { remote: 0, switcher: 0, guest: 0, tally: 0, output: 0 }; }
       changed();
@@ -45,6 +45,9 @@ function onMessage(m) {
     }
     case 'clients': S.clients = m.counts; changed(); break;
     case 'out-status': onOutStatus(m); break;
+    case 'engine': if (NET.info) NET.info.engine = m.info; setEngineInfo(m.info); changed(); break;
+    case 'engine-failed': engineFailed(m); break;
+    case 'engine-stats': engineStats(m); break;
     case 'guest-join': guestJoin(m.id, m.name); break;
     case 'guest-leave': guestLeave(m.id); break;
     case 'guest-name': { const p = peers.get(m.id); const i = p && getInput(p.inputId); if (i && m.name) { i.name = m.name.slice(0, 24); changed(); } break; }
@@ -108,7 +111,7 @@ let flip = 0;
 function sendThumbs() {
   if (!link || !link.open || !(S.clients.remote || S.clients.switcher) || !R.pgm) return;
   flip ^= 1;
-  const src = flip ? R.pgm : R.pvw;
+  const src = flip ? R.mon || R.pgm : R.pvw;
   tctx.drawImage(src, 0, 0, thumb.width, thumb.height);
   link.send({ t: 'thumb', which: flip ? 'pgm' : 'pvw', data: thumb.toDataURL('image/jpeg', 0.6) });
 }

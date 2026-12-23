@@ -13,10 +13,14 @@ const MONO = '"Share Tech Mono",ui-monospace,monospace';
 
 export const R = { frame: 0, ui: false, pgm: null, pctx: null, pvw: null, vctx: null, offA: null, offB: null, actx: null, bctx: null };
 
-export function setup(pgmCv, pvwCv) { R.pgm = pgmCv; R.pvw = pvwCv; resize(); }
+/* In the desktop app program is drawn straight into the hidden output window's canvas, where the video engine picks it up,
+   and the monitor on screen gets a small copy. Otherwise the canvas on screen is the program picture itself. */
+export function setup(pgmCv, pvwCv, outCv) { R.pgm = outCv || pgmCv; R.mon = outCv ? pgmCv : null; R.pvw = pvwCv; resize(); }
 export function resize() {
   R.pgm.width = S.W; R.pgm.height = S.H;
-  R.pvw.width = Math.round(S.W / 2); R.pvw.height = Math.round(S.H / 2);
+  const k = Math.min(0.5, 960 / S.W); // the monitors on screen are never larger than this
+  R.pvw.width = Math.round(S.W * k); R.pvw.height = Math.round(S.H * k);
+  if (R.mon) { R.mon.width = R.pvw.width; R.mon.height = R.pvw.height; R.mctx = R.mon.getContext('2d', { alpha: false }); }
   R.pctx = R.pgm.getContext('2d', { alpha: false });
   R.vctx = R.pvw.getContext('2d', { alpha: false });
   R.offA = mk(S.W, S.H); R.offB = mk(S.W, S.H);
@@ -240,7 +244,7 @@ export function replayCapture(t) {
     let c = RP.angles[a][RP.head];
     if (!c) { c = mk(w, h); c._x = c.getContext('2d', { alpha: false }); RP.angles[a][RP.head] = c; }
     const sId = src[a];
-    if (sId === 'pgm') c._x.drawImage(R.pgm, 0, 0, w, h);
+    if (sId === 'pgm') c._x.drawImage(R.mon || R.pgm, 0, 0, w, h); // the small copy is plenty, and far quicker to read at 4K
     else {
       const si = getInput(sId);
       c._x.fillStyle = '#000'; c._x.fillRect(0, 0, w, h);
@@ -589,6 +593,7 @@ export function renderProgram(t) {
   drawStrokes(c, W, H);
   if (S.ftb.alpha > 0.002) { c.globalAlpha = S.ftb.alpha; c.fillStyle = '#000'; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
 }
+export function showProgram() { if (R.mon) R.mctx.drawImage(R.pgm, 0, 0, R.mon.width, R.mon.height); }
 // vertical 9:16 output: a centre crop of program that can be moved left or right
 export const vertical = { on: false, cv: null, x: null, offset: 0 };
 export function renderVertical() {

@@ -52,7 +52,7 @@ for (const k of ['media', 'rec', 'proj', 'certs']) fs.mkdirSync(DIRS[k], { recur
 
 function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
 const CFG_DEFAULTS = {
-  name: '', port: 8088, httpsPort: 8443, host: '0.0.0.0', discoveryPort: 8089, pin: '',
+  engine: true, name: '', port: 8088, httpsPort: 8443, host: '0.0.0.0', discoveryPort: 8089, pin: '',
   ffmpeg: 'ffmpeg', openssl: '', remux: true, iceServers: [], openBrowser: true
 };
 const cfgFile = path.join(DATA, 'config.json');
@@ -263,7 +263,8 @@ async function sysLoad() {
 function info() {
   return {
     name: cfg.name || os.hostname(), app: 'tally-studio', id: INSTANCE, ips: lanIps(), port: cfg.port, httpsPort: httpsUp ? cfg.httpsPort : null,
-    ffmpeg: FF.ok, ffmpegVersion: FF.version, pin: !!cfg.pin, studio: counts().studio > 0, iceServers: cfg.iceServers || []
+    ffmpeg: FF.ok, ffmpegVersion: FF.version, pin: !!cfg.pin, studio: counts().studio > 0, iceServers: cfg.iceServers || [],
+    engine: engine ? engine.info : null
   };
 }
 
@@ -288,8 +289,8 @@ function onClient(c) {
   c.onBinary = buf => {
     if (c.role !== 'studio' || !buf.length) return;
     const ch = buf[0], data = buf.subarray(1);
-    if (ch === 1 && outs.stream) { const st = outs.stream; if (st.proc) { try { st.proc.stdin.write(data); } catch { } } else if (st.pending.length < 400) st.pending.push(Buffer.from(data)); }
-    else if (ch >= 41 && outs.record && outs.record.files.has(ch)) { const r = outs.record.files.get(ch); r.ws.write(data); r.bytes += data.length; }
+    if (ch === 1 && outs.stream) { const st = outs.stream; if (st.eng) st.eng.audio(data); else feedStream(st, data); } // with the engine the studio only sends sound
+    else if (ch >= 41 && outs.record && outs.record.files.has(ch)) { const r = outs.record.files.get(ch); if (r.eng) r.eng.audio(data); else { r.ws.write(data); r.bytes += data.length; } }
     else if (ch >= 10 && outs.mc && outs.mc.has(ch)) { const r = outs.mc.get(ch); r.ws.write(data); r.bytes += data.length; }
   };
   c.onClose = () => {
@@ -367,6 +368,10 @@ setInterval(() => {
 
 /* ---------------- outputs: streaming + recording ---------------- */
 const outs = { stream: null, record: null, mc: null };
+// The C++ video engine, when the desktop app has one: it encodes on the graphics chip, fast enough for 4K.
+let engine = null;
+function setEngine(e) { engine = e; const tell = () => toStudio({ t: 'engine', info: e.info }); e.on('info', tell); e.on('stats', (s, id) => toStudio({ t: 'engine-stats', id, ...s })); tell(); }
+const engineJob = (o, kbit, cbr) => ({ srcW: clampInt(o.srcW, 16, 4096, 1280), srcH: clampInt(o.srcH, 16, 4096, 720), w: clampInt(o.w, 16, 4096, 1280), h: clampInt(o.h, 16, 4096, 720), fps: clampInt(o.fps, 10, 60, 30), kbit, cbr });
 function outStatus(kind, state, msg = '', extra = {}) {
   const m = Object.assign({ t: 'out-status', kind, state, msg }, extra);
   if (outs[kind]) outs[kind].lastStatus = m;
@@ -398,8 +403,10 @@ function startStream(o) {
   const vb = clampInt(o.vbit, 300, 60000, 4500), ab = clampInt(o.abit, 64, 320, 160), fps = clampInt(o.fps, 10, 60, 30);
   const maxh = clampInt(o.maxh, 0, 4320, 0);
   const preset = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'].includes(o.preset) ? o.preset : 'veryfast';
-  const args = ['-hide_banner', '-loglevel', 'info', '-stats', '-fflags', '+genpts', '-thread_queue_size', '2048', '-i', 'pipe:0'];
-  if (o.encode === 'copy' && o.codec === 'h264') args.push('-c:v', 'copy');
+  const eng = o.engine && engine && engine.info.ok ? engineJob(o.engine, vb, true) : null;
+  const args = ['-hide_banner', '-loglevel', 'info', '-stats', '-fflags', '+genpts', '-thread_queue_size', '2048', ...(eng ? ['-f', 'matroska', '-analyzeduration', '500000'] : []), '-i', 'pipe:0'];
+  if (eng) args.push('-c:v', 'copy', '-af', 'aresample=async=1000');
+  else if (o.encode === 'copy' && o.codec === 'h264') args.push('-c:v', 'copy');
   else {
     if (maxh) args.push('-vf', `scale=w=-2:h='min(${maxh},ih)'`);
     args.push('-c:v', 'libx264', '-preset', preset, '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-r', String(fps),
@@ -416,11 +423,12 @@ function startStream(o) {
   else args.push('-use_fifo', '1', '-fifo_options', `queue_size=${waiting}:drop_pkts_on_overflow=1:restart_with_keyframe=1`, '-f', 'tee',
     dests.map(u => `[f=${fmt(u)}:onfail=ignore]${u.replace(/([[\]|\\])/g, '\\$1')}`).join('|'));
   const redact = redactor(dests);
-  const s = { proc: null, pending: [], tail: [], user: false, replaced: false, t0: o.restart && old ? old.t0 : Date.now(), tSpawn: 0, outSec: 0, stat: null, drops: 0, tDrop: 0, live: false, timer: null, dests: dests.length };
+  const s = { proc: null, pending: [], tail: [], user: false, replaced: false, t0: o.restart && old ? old.t0 : Date.now(), tSpawn: 0, outSec: 0, stat: null, drops: 0, tDrop: 0, live: false, timer: null, dests: dests.length, eng: null };
   outs.stream = s;
+  if (eng) s.eng = engine.start(eng, d => feedStream(s, d), msg => { if (outs.stream === s) toStudio({ t: 'engine-failed', kind: 'stream', msg }); });
   if (old && o.restart) {
     old.replaced = true; old.user = true;
-    clearInterval(old.timer);
+    clearInterval(old.timer); if (old.eng) old.eng.stop();
     if (old.proc && old.proc.exitCode === null) {
       let went = false; const go = () => { if (!went) { went = true; spawnStream(s, args, redact); } };
       old.proc.once('exit', go); setTimeout(go, 1500).unref();
@@ -428,6 +436,9 @@ function startStream(o) {
     } else spawnStream(s, args, redact);
   } else spawnStream(s, args, redact);
   outStatus('stream', 'starting', `Connecting to ${dests.length} destination${dests.length > 1 ? 's' : ''}`, { t0: s.t0 });
+}
+function feedStream(s, data) {
+  if (s.proc) { try { s.proc.stdin.write(data); } catch { } } else if (s.pending.length < 400) s.pending.push(Buffer.from(data));
 }
 function spawnStream(s, args, redact) {
   if (outs.stream !== s) return;
@@ -466,7 +477,7 @@ function spawnStream(s, args, redact) {
   }, 1000);
   proc.on('error', e => { if (!s.replaced) outStatus('stream', 'error', 'FFmpeg error: ' + e.message); });
   proc.on('exit', code => {
-    clearInterval(s.timer);
+    clearInterval(s.timer); if (s.eng) s.eng.stop();
     if (outs.stream === s) outs.stream = null;
     if (s.replaced) return;
     if (s.user) outStatus('stream', 'stopped', 'Stream stopped');
@@ -488,6 +499,7 @@ function stopStream(msg) {
 function retireStream(s) {
   s.user = true; s.replaced = true; clearInterval(s.timer);
   if (outs.stream === s) outs.stream = null;
+  if (s.eng) s.eng.stop();
   if (s.proc) {
     try { s.proc.stdin.end(); } catch { }
     setTimeout(() => { try { s.proc.kill(); } catch { } }, 4000).unref();
@@ -495,13 +507,16 @@ function retireStream(s) {
 }
 // Each file has its own channel (41-72), so a second recording can run alongside the main one.
 function startRecord(o) {
-  const ch = clampInt(o.ch, 41, 72, 41), ext = o.ext === 'mp4' ? 'mp4' : 'webm';
+  const eng = o.engine && engine && engine.info.ok ? engineJob(o.engine, clampInt(o.engine.kbit, 500, 200000, 12000), false) : null;
+  const ch = clampInt(o.ch, 41, 72, 41), ext = eng ? 'mkv' : o.ext === 'mp4' ? 'mp4' : 'webm';
   const rec = outs.record || (outs.record = { files: new Map(), t0: Date.now(), saved: [] });
   let base = cleanName(o.name || 'tally-' + stamp(), 'tally').replace(/\.[^.]*$/, ''), k = 1; const first = base;
-  while (['.mp4', '.webm', '.src.mp4', '.src.webm'].some(x => fs.existsSync(path.join(DIRS.rec, base + x)))) base = `${first}-${k++}`;
+  while (['.mp4', '.webm', '.mkv', '.src.mp4', '.src.webm', '.src.mkv'].some(x => fs.existsSync(path.join(DIRS.rec, base + x)))) base = `${first}-${k++}`;
   const file = path.join(DIRS.rec, base + '.src.' + ext), ws = fs.createWriteStream(file);
   ws.on('error', e => outStatus('record', 'error', 'Could not write the recording: ' + e.message));
-  rec.files.set(ch, { file, ws, base, ext, bytes: 0, abit: clampInt(o.abit, 64, 320, 192), wav: !!o.wav, split: Math.min(600, Math.max(0, +o.split || 0)), copyWebm: true });
+  const r = { file, ws, base, ext, bytes: 0, abit: clampInt(o.abit, 64, 320, 192), wav: !!o.wav, split: Math.min(600, Math.max(0, +o.split || 0)), copyWebm: true, eng: null };
+  rec.files.set(ch, r);
+  if (eng) r.eng = engine.start(eng, d => { ws.write(d); r.bytes += d.length; }, msg => toStudio({ t: 'engine-failed', kind: 'record', msg }));
   outStatus('record', 'live', 'Recording to ' + path.basename(DIRS.rec) + '/' + base, { t0: rec.t0 });
 }
 // one file, or all of them when no channel is given
@@ -512,7 +527,7 @@ async function stopRecord(ch) {
   if (!list.length) return;
   const last = !rec.files.size;
   if (last) { outs.record = null; outStatus('record', 'saving', 'Finishing the file'); }
-  rec.pending = (rec.pending || []).concat(list.map(async r => { rec.saved.push(...await finishFile(r, true)); }));
+  rec.pending = (rec.pending || []).concat(list.map(async r => { if (r.eng) await r.eng.stop(); rec.saved.push(...await finishFile(r, true)); }));
   await Promise.all(rec.pending);
   if (last) { const n = rec.saved; outStatus('record', 'saved', n.length === 1 ? 'Saved ' + n[0] : `Saved ${n.length} files`, { file: '/recordings/' + encodeURIComponent(n[0]), files: n }); }
   else if (outs.record) outStatus('record', 'live', 'Saved ' + rec.saved[rec.saved.length - 1] + ', still recording', { t0: rec.t0 });
@@ -563,7 +578,7 @@ function finishFile(r, all) {
     const tmp = out.replace(/(\.\w+)$/, '.tmp$1');
     const args = ['-hide_banner', '-loglevel', 'error', '-y', '-fflags', '+genpts', '-i', r.file];
     if (r.audioOnly) args.push('-vn', '-c:a', 'aac', '-b:a', '192k', tmp);
-    else if (r.ext === 'mp4' || r.copyWebm) args.push('-c:v', 'copy', '-c:a', 'aac', '-b:a', ab, '-movflags', '+faststart', tmp);
+    else if (r.ext === 'mp4' || r.copyWebm) args.push('-c:v', 'copy', ...(r.eng ? ['-af', 'aresample=async=1000'] : []), '-c:a', 'aac', '-b:a', ab, '-movflags', '+faststart', tmp);
     else args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmp);
     const p = spawn(FF.bin, args, { windowsHide: true });
     p.on('error', () => { });
@@ -857,6 +872,6 @@ function addresses() {
   };
 }
 module.exports = {
-  events, cfg, DIRS, cfgFile, addresses, shutdown,
+  events, cfg, DIRS, cfgFile, addresses, shutdown, setEngine,
   busy: () => ({ stream: !!outs.stream, record: !!outs.record, multi: outs.mc ? outs.mc.size : 0 })
 };

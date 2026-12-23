@@ -1054,12 +1054,13 @@ function streamDialog(loaded = '') {
     ${s.dests.map((x, i) => `<div class="dest"><select data-svc="${i}" aria-label="Destination ${i + 1} service">${Object.entries(SERVICES).map(([k, v]) => opt(k, v.label, k === svcOf(x.url))).join('')}</select>
       <input type="text" data-url="${i}" placeholder="rtmp://server/app" value="${esc(x.url)}" aria-label="Destination ${i + 1} URL"><input type="password" data-key="${i}" placeholder="Stream key" value="${esc(x.key)}" aria-label="Destination ${i + 1} stream key" autocomplete="off"></div>`).join('')}
     <div class="sec cols2">
-      <label class="lf">Quality <select id="sQ">${[[2500, '720p low (2.5 Mbps)'], [4500, '720p / 1080p (4.5 Mbps)'], [6000, '1080p (6 Mbps)'], [9000, '1080p high (9 Mbps)']].map(([v, l]) => opt(v, l, v === s.vbit)).join('')}${[2500, 4500, 6000, 9000].includes(s.vbit) ? '' : opt(s.vbit, s.vbit + ' kbps', true)}</select></label>
+      <label class="lf">Quality <select id="sQ">${[[2500, '720p low (2.5 Mbps)'], [4500, '720p / 1080p (4.5 Mbps)'], [6000, '1080p (6 Mbps)'], [9000, '1080p high (9 Mbps)'], [14000, '1440p (14 Mbps)'], [20000, '4K (20 Mbps)'], [30000, '4K high (30 Mbps)']].map(([v, l]) => opt(v, l, v === s.vbit)).join('')}${[2500, 4500, 6000, 9000, 14000, 20000, 30000].includes(s.vbit) ? '' : opt(s.vbit, s.vbit + ' kbps', true)}</select></label>
       <label class="lf">Audio <select id="sA">${[96, 128, 160, 192, 256].map(v => opt(v, v + ' kbps', v === s.abit)).join('')}</select></label>
       <label class="lf">Encoder speed <select id="sP">${['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'].map(v => opt(v, v, v === s.preset)).join('')}</select></label>
       <label class="lf">Picture <select id="sV">${opt('pgm', 'Program (16:9)', s.video !== 'vertical')}${opt('vertical', 'Vertical 9:16 (crop of program)', s.video === 'vertical')}</select></label>
       <label class="lf">Sound <select id="sAu">${busOpts(s.audio)}</select></label>
-      <label class="lf">Video <select id="sE">${opt('x264', 'Encode with x264 (recommended)', s.encode !== 'copy')}${opt('copy', 'Pass through browser H.264 (less CPU)', s.encode === 'copy')}</select></label>
+      <label class="lf">Size <select id="sS">${[[0, 'Same as program'], [1440, '1440 lines'], [1080, '1080 lines'], [720, '720 lines'], [480, '480 lines']].map(([v, l]) => opt(v, l, v === (+s.size || 0))).join('')}</select></label>
+      <label class="lf">Video <select id="sE">${opt('gpu', 'Graphics chip (C++)', s.encode === 'gpu')}${opt('x264', 'Processor (x264)', s.encode === 'x264')}${opt('copy', 'Pass through browser H.264 (less CPU)', s.encode === 'copy')}</select></label>
     </div>
     <label class="lchk"><input type="checkbox" id="sAuto" ${s.auto !== false ? 'checked' : ''}> Auto quality: lower the quality when the connection is slow and raise it again when it recovers</label>
     <p class="hint"><b>Less delay on YouTube:</b> most of the delay is added by YouTube. In YouTube Studio open your stream's settings and set <b>Stream latency</b> to <b>Ultra low-latency</b> before you go live.</p>
@@ -1069,7 +1070,7 @@ function streamDialog(loaded = '') {
   const read = () => ({
     dests: s.dests.map((_, i) => ({ url: d.querySelector(`[data-url="${i}"]`).value.trim(), key: d.querySelector(`[data-key="${i}"]`).value.trim() })),
     video: $('#sV', d).value, audio: $('#sAu', d).value,
-    vbit: +$('#sQ', d).value, abit: +$('#sA', d).value, preset: $('#sP', d).value, encode: $('#sE', d).value, remember: $('#sRem', d).checked, auto: $('#sAuto', d).checked
+    vbit: +$('#sQ', d).value, abit: +$('#sA', d).value, preset: $('#sP', d).value, encode: $('#sE', d).value, size: +$('#sS', d).value, v: 2, remember: $('#sRem', d).checked, auto: $('#sAuto', d).checked
   });
   d.querySelectorAll('[data-svc]').forEach(sel => sel.addEventListener('change', () => { const u = SERVICES[sel.value].url; if (u) d.querySelector(`[data-url="${sel.dataset.svc}"]`).value = u; }));
   const fillProf = cur => { const L = Object.keys(out.streamProfiles()).sort((a, b) => a.localeCompare(b)); $('#sProf', d).innerHTML = L.length ? L.map(n => opt(n, n, n === cur)).join('') : opt('', 'No saved profiles', true); $('#sPLoad', d).disabled = $('#sPDel', d).disabled = !L.length; };
@@ -1189,8 +1190,8 @@ function outputsDialog() {
 async function recDialog() {
   const d = dlg('recDlg', 'wide');
   const O = S.rec.opts, O2 = O.second;
-  const mb = cur => [[0, 'Automatic'], [3, '3 Mbps (small files)'], [6, '6 Mbps'], [10, '10 Mbps'], [16, '16 Mbps'], [25, '25 Mbps'], [40, '40 Mbps (large files)']].map(([v, l]) => opt(v, l, v === cur)).join('');
-  const hs = cur => [[0, 'Same as program'], [1080, '1080 lines'], [720, '720 lines'], [540, '540 lines'], [360, '360 lines']].map(([v, l]) => opt(v, l, v === (cur || 0))).join('');
+  const mb = cur => [[0, 'Automatic'], [3, '3 Mbps (small files)'], [6, '6 Mbps'], [10, '10 Mbps'], [16, '16 Mbps'], [25, '25 Mbps'], [40, '40 Mbps (4K)'], [60, '60 Mbps (4K, very large files)']].map(([v, l]) => opt(v, l, v === cur)).join('');
+  const hs = cur => [[0, 'Same as program'], [1440, '1440 lines'], [1080, '1080 lines'], [720, '720 lines'], [540, '540 lines'], [360, '360 lines']].map(([v, l]) => opt(v, l, v === (cur || 0))).join('');
   const pics = cur => opt('pgm', 'Program (16:9)', cur !== 'vertical') + opt('vertical', 'Vertical 9:16', cur === 'vertical');
   d.innerHTML = `<h2>Record</h2><div class="lcd">
     <label class="lchk"><input type="radio" name="rmode" value="server" ${S.rec.mode === 'server' ? 'checked' : ''}> Save to the TallyStudio/recordings folder (MP4 with FFmpeg)</label>
@@ -1250,18 +1251,21 @@ async function recDialog() {
 /* ---------- settings ---------- */
 function settingsDialog() {
   const d = dlg('settingsDlg');
-  const res = [[960, 540], [1280, 720], [1920, 1080]];
+  const res = [[960, 540], [1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]], E = out.ENG;
+  const sizeNote = h => h === 2160 ? ' (4K)' : h === 1440 ? ' (1440p)' : h === 1080 ? ' (Full HD)' : '';
   d.innerHTML = `<h2>Settings</h2><div class="lcd">
-    <label class="lf">Output size <select id="xRes">${res.map(([w, h]) => opt(w + 'x' + h, `${w} x ${h}${h === 1080 ? ' (needs a fast computer)' : ''}`, w === S.W)).join('')}</select></label>
+    <label class="lf">Output size <select id="xRes">${res.map(([w, h]) => opt(w + 'x' + h, `${w} x ${h}${sizeNote(h)}`, w === S.W)).join('')}</select></label>
     <label class="lf">Frame rate <select id="xFps">${[25, 30, 50, 60].map(f => opt(f, f + ' fps', f === S.fps)).join('')}</select></label>
-    <p class="hint">Stop streaming and recording before changing the output size or frame rate.</p>
+    <p class="hint">Stop streaming and recording before changing the output size or frame rate. 4K needs a computer with a recent graphics chip and a fast disk; an hour of 4K recording takes about 18 GB.</p>
+    <label class="lf">Video engine <select id="xEng">${opt('on', 'Graphics chip (C++ engine)', out.engineWanted())}${opt('off', "Browser encoder", !out.engineWanted())}</select></label>
+    <p class="hint" id="xEngS">${E.info && E.info.ok ? `${esc(E.info.gpu)}: up to ${E.info.max === 2160 ? '4K' : E.info.max + ' lines'}.${E.bad ? ' It stopped earlier: ' + esc(E.bad) + ' Choose it again to retry.' : ''}` : NET.info && NET.info.engine ? 'Not available on this computer: ' + esc(NET.info.engine.why || '') : 'The C++ engine comes with the Tally Studio desktop app.'}</p>
     <div class="sec"><p class="sectitle">Server</p><div class="sstat">${NET.info ? `FFmpeg: ${NET.info.ffmpeg ? 'found' : 'not found'}\nHTTPS for guests: ${NET.info.httpsPort ? 'port ' + NET.info.httpsPort : 'off'}\nRemote PIN: ${NET.info.pin ? 'on' : 'off (set "pin" in config.json)'}` : 'Offline. Start the server with start.bat.'}</div></div>
   </div><div class="row-end"><button class="k" id="xClose">Close</button><button class="k green" id="xApply">Apply</button></div>`;
   $('#xClose', d).addEventListener('click', () => d.close());
   $('#xApply', d).addEventListener('click', () => {
     const [w, h] = $('#xRes', d).value.split('x').map(Number), f = +$('#xFps', d).value;
     if ((w !== S.W || h !== S.H || f !== S.fps) && (out.recording() || out.streaming())) { toast('Stop streaming and recording first.'); return; }
-    H.setResolution(w, h, f); d.close();
+    out.setEngineWanted($('#xEng', d).value === 'on'); H.setResolution(w, h, f); d.close();
   });
   d.showModal();
 }

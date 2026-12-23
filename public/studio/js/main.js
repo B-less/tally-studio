@@ -1,13 +1,13 @@
 // Tally Studio entry point: render loop, keyboard, startup.
 import { S, getInput, newInput, BANK } from './state.js';
 import { $, bus, changed, toast } from './util.js';
-import { setup, resize, renderProgram, renderPreview, replayCapture, renderVertical, R } from './render.js';
+import { setup, resize, renderProgram, renderPreview, showProgram, replayCapture, renderVertical, R } from './render.js';
 import { step, ensureBusValid, cut, auto, quick, setPreview, setProgram, ovlToggle, toggleFtb, toggleNext, replayMark, replayPlay, replayLive } from './switcher.js';
 import { updateGains, updateLevels, ensureAudio, dropMinus } from './audio.js';
 import { activate, teardown, onGesture } from './media.js';
 import { buildUI, refreshUI, frameUI, renderThumbs, updateMeters, addDialog, askBeforeClose } from './ui.js';
 import { startNet, onAddInput, kickGuest } from './net.js';
-import { toggleRecord, openExternal, programStream, resetProgramStream, frameMulti, frameRecord, videoTracks, warmEncoder } from './outputs.js';
+import { toggleRecord, openExternal, programStream, resetProgramStream, frameMulti, frameRecord, outputCanvas, onScreen, videoTracks, warmEncoder } from './outputs.js';
 import { load, demoProject, fetchProject, startAutosave, onResolution, cleanBeforeReload, restoreClean } from './project.js';
 import { exec } from './commands.js';
 import { openScopes, toggleScopes } from './scopes.js';
@@ -59,7 +59,7 @@ $('#cleanExit').addEventListener('click', closeClean);
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && cleanOn) closeClean(); });
 
 /* ---------- build ---------- */
-setup($('#pgm'), $('#pvw'));
+setup($('#pgm'), $('#pvw'), outputCanvas());
 buildUI({ addInput, removeInput, openClean, setResolution, openScopes });
 onAddInput(inp => addInput(inp, { activated: true }));
 onResolution(setResolution);
@@ -133,14 +133,15 @@ function tick() {
     const t = Date.now();
     photosTick();
     renderProgram(t);
+    if (onScreen('mon', R.frame)) showProgram();
     delayTick(t);
     renderVertical();
     replayCapture(t);
     frameMulti(t); frameRecord();
     renderMultiview(t);
     if (R.frame % 2 === 0) checkTriggers();
-    renderPreview(t);
-    if (R.frame % 2 === 0) renderThumbs(t);
+    if (onScreen('mon', R.frame)) renderPreview(t);
+    if (onScreen('tile', R.frame)) renderThumbs(t);
     if (cleanOn) cctx.drawImage(R.pgm, 0, 0, cleanCv.width, cleanCv.height);
     updateGains();
     if (R.frame % 2 === 0) { updateLevels(); updateMeters(); }

@@ -24,7 +24,7 @@ export function renderMultiview(t) {
   const c = MV.x, W = 1280, H = 720, tl = tally();
   c.fillStyle = '#0b0c0d'; c.fillRect(0, 0, W, H);
   const pw = 628, ph = Math.round(pw * 9 / 16), py = 8;
-  c.drawImage(R.pvw, 8, py, pw, ph); c.drawImage(R.pgm, W - 8 - pw, py, pw, ph);
+  c.drawImage(R.pvw, 8, py, pw, ph); c.drawImage(R.mon || R.pgm, W - 8 - pw, py, pw, ph);
   c.lineWidth = 4;
   c.strokeStyle = '#16A34A'; c.strokeRect(8, py, pw, ph);
   c.strokeStyle = '#E3281F'; c.strokeRect(W - 8 - pw, py, pw, ph);
