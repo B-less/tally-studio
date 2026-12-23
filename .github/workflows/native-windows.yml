@@ -1,12 +1,12 @@
 name: Tally Studio native Windows x64
 on:
   push:
-    branches: ['native/phase1-windows']
+    branches: ['native/phase2-windows']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: native-phase1-${{ github.ref }}
+  group: native-phase2-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -48,15 +48,3 @@ jobs:
         with:
           path: D:\tally-cache
           key: native-win2022-vcpkg-2026-06-24-ffmpeg-core-release-2
-      - name: Build engine, run CTest and publish WPF
-        run: .\native\scripts\build.ps1 -VcpkgRoot D:\tally-vcpkg -SelfContained
-      - name: Create and test installer
-        run: .\native\scripts\package.ps1
-      - name: Upload Windows installer and checksum
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: TallyStudio-Phase1-Setup-x64
-          path: native/out/Installer/TallyStudio-Phase1-Setup-x64.exe*
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 30
