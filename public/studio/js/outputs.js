@@ -161,11 +161,12 @@ export function destProblem(d, i) {
 }
 export function streamProblems(s) { return s.dests.map(destProblem).filter(Boolean); }
 /* ---- automatic quality ----
-   The server reports every second how far the stream is behind real time ("lag"). If the upload cannot keep up,
-   lag grows: the stream restarts one step down a ladder of bitrates (and picture sizes), which takes a second or
-   two. After a steady spell it tries one step back up; if that fails it waits twice as long before trying again.
-   If the connection drops after the stream had been running, it reconnects by itself. */
-const AQ = { settings: null, on: false, ladder: [], rung: 0, base: null, bad: 0, good: 0, since: 0, liveAt: 0, everLive: false,
+   The server lets at most ~2.5 s wait for the connection, then skips ahead to live and counts a "drop". Repeated
+   drops mean the upload is too slow; a growing "lag" means this computer cannot encode fast enough. With automatic
+   quality on, either one restarts the stream a step down a ladder of bitrates (and picture sizes), which takes a
+   second or two. After a steady spell it tries one step back up; if that fails it waits twice as long before trying
+   again. With it off the quality stays as chosen. Either way a dropped connection is reconnected. */
+const AQ = { settings: null, on: false, ladder: [], rung: 0, base: null, drops: 0, dropAt: [], told: 0, bad: 0, good: 0, since: 0, liveAt: 0, everLive: false,
   upWait: 90, triedUpAt: 0, retries: 0, retryTimer: null };
 const MAX_RETRIES = 8, RETRY_WAIT = [3, 5, 10, 15, 20, 30, 30, 30];
 export function ladderFor(vbit) {
@@ -207,8 +208,8 @@ function beginStream(restart) {
   link.send({ t: 'stream-start', opts: { dests, vbit, abit: vbit < 1000 ? Math.min(s.abit, 96) : s.abit, fps: S.fps, preset: s.preset,
     encode: s.encode, codec: h264 ? 'h264' : 'vp8', maxh: copy ? 0 : heightFor(vbit), restart: !!restart } });
   mr.onstop = () => { if (gen !== strRT.gen) return; strRT.mr = null; endAuto(); setTimeout(() => link && link.send({ t: 'stream-stop' }), 300); };
-  mr.start(250);
-  Object.assign(AQ, { base: null, bad: 0, good: 0, since: Date.now(), liveAt: 0 }); S.stream.behind = null;
+  mr.start(100);
+  Object.assign(AQ, { base: null, drops: 0, dropAt: [], bad: 0, good: 0, since: Date.now(), liveAt: 0 }); S.stream.behind = null;
   showAuto();
   return true;
 }
@@ -223,24 +224,33 @@ function autoTick(st) {
   if (!AQ.liveAt) AQ.liveAt = now;
   if (now - AQ.liveAt > 20000) AQ.everLive = true;
   if (now - AQ.liveAt > 60000) AQ.retries = 0;
-  if (!AQ.on || now - AQ.since < 8000) return; // let it settle after a (re)start
+  if (now - AQ.since < 1500) return; // may still be a report about the stream before a restart
+  const dropped = (st.drops || 0) > AQ.drops; AQ.drops = st.drops || 0;
+  if (dropped) AQ.dropAt.push(now);
+  AQ.dropAt = AQ.dropAt.filter(t => now - t < 45000);
+  if (now - AQ.since < 6000) return; // let it settle after a (re)start
+  // connecting can cost one drop, so a single one says nothing: two close together, or three in 45 s, do
+  const d = AQ.dropAt, slowNet = d.length >= 3 || (d.length === 2 && d[1] - d[0] < 12000);
   AQ.base = AQ.base === null ? st.lag : Math.min(AQ.base, st.lag);
   const behind = st.lag - AQ.base;
   S.stream.behind = Math.max(0, behind);
-  if (behind > 2.5) { AQ.bad++; AQ.good = 0; } else { AQ.bad = 0; AQ.good = behind < 0.8 ? AQ.good + 1 : 0; }
-  if (AQ.bad >= 3 || behind > 6) {
-    if (AQ.rung < AQ.ladder.length - 1) {
+  if (behind > 2.5) { AQ.bad++; AQ.good = 0; } else { AQ.bad = 0; AQ.good = behind < 0.8 && !dropped ? AQ.good + 1 : 0; }
+  const slowPc = AQ.bad >= 3 || behind > 6;
+  if (slowNet || slowPc) {
+    if (AQ.on && AQ.rung < AQ.ladder.length - 1) {
       if (AQ.triedUpAt && now - AQ.triedUpAt < 60000) AQ.upWait = Math.min(AQ.upWait * 2, 600); // the step up did not hold
       AQ.triedUpAt = 0; AQ.rung++;
       restartStream();
-      toast(`The connection is too slow for this quality. Stream lowered to ${qualityLabel()}.`, 7000);
-    } else if (behind > 15) {
-      restartStream(); // already at the lowest step: drop the backlog so viewers are not minutes behind
-      toast('The connection is very slow. The stream is at its lowest quality and was restarted to catch up.', 8000);
+      toast(`${slowNet ? 'The connection' : 'This computer'} is too slow for this quality. Stream lowered to ${qualityLabel()}.`, 7000);
+      return;
     }
+    const say = now - AQ.told > 120000; if (say) AQ.told = now;
+    const tip = AQ.on ? 'It is already at its lowest quality.' : 'Turn on Auto quality or choose a lower quality.';
+    if (slowPc && now - AQ.since > 30000) { restartStream(); toast(`This computer cannot keep up, so the stream was restarted to catch up with live. ${tip}`, 8000); }
+    else if (slowNet && say) toast(`The connection is slow, so the stream is skipping to stay live. ${tip}`, 8000);
     return;
   }
-  if (AQ.rung > 0 && AQ.good >= AQ.upWait) {
+  if (AQ.on && AQ.rung > 0 && AQ.good >= AQ.upWait) {
     AQ.rung--; AQ.triedUpAt = now;
     restartStream();
     toast(`The connection looks better. Trying ${qualityLabel()}.`, 5000);
@@ -248,7 +258,7 @@ function autoTick(st) {
 }
 // true when an error was handled by reconnecting
 function autoReconnect(m) {
-  if (!AQ.settings || !AQ.on || !AQ.everLive || AQ.retries >= MAX_RETRIES) return false;
+  if (!AQ.settings || !AQ.everLive || AQ.retries >= MAX_RETRIES) return false;
   dropRecorder();
   const wait = RETRY_WAIT[AQ.retries++];
   if (AQ.retries >= 2 && AQ.rung < AQ.ladder.length - 1) AQ.rung++;
@@ -266,6 +276,19 @@ function autoReconnect(m) {
   }, wait * 1000);
   return true;
 }
+export const autoQuality = () => AQ.settings ? AQ.on : streamSettings().auto !== false;
+/* The Auto quality button. It works during a stream; turning it off goes back to the quality you chose. */
+export function setAutoQuality(on) {
+  saveStreamSettings(Object.assign(streamSettings(), { auto: !!on }));
+  if (AQ.settings && AQ.on !== !!on) {
+    const lowered = AQ.rung > 0;
+    Object.assign(AQ, { on: !!on, ladder: on ? ladderFor(AQ.settings.vbit) : [AQ.settings.vbit], rung: 0, dropAt: [], good: 0, bad: 0, upWait: 90, triedUpAt: 0, told: 0 });
+    showAuto();
+    if (lowered && strRT.mr) restartStream();
+  }
+  toast(on ? 'Auto quality on: the stream lowers its quality when the connection is slow.' : `Auto quality off: the stream stays at ${mbps((AQ.settings || streamSettings()).vbit)}.`);
+  changed();
+}
 export function startStream(settings) {
   if (strRT.mr || AQ.retryTimer) return;
   if (!link || !link.open) { toast('Streaming needs the Tally Studio server. Start it with start.bat.'); return; }
@@ -276,7 +299,7 @@ export function startStream(settings) {
   const bad = streamProblems(s);
   if (bad.length) { S.stream = Object.assign(S.stream, { state: 'error', msg: bad.join(' ') }); changed(); toast(bad[0]); return 'settings'; }
   Object.assign(AQ, { settings: s, on: s.auto !== false, ladder: s.auto !== false ? ladderFor(s.vbit) : [s.vbit], rung: 0,
-    everLive: false, upWait: 90, triedUpAt: 0, retries: 0 });
+    everLive: false, told: 0, upWait: 90, triedUpAt: 0, retries: 0 });
   if (!beginStream(false)) { endAuto(); return; }
   S.stream = Object.assign(S.stream, { state: 'starting', msg: 'Connecting', t0: Date.now() });
   changed();

@@ -40,6 +40,7 @@ export function buildUI(hooks) {
     if (out.startStream() === 'settings') streamDialog();
   });
   $('#streamCfg').addEventListener('click', streamDialog);
+  $('#aqBtn').addEventListener('click', () => out.setAutoQuality(!out.autoQuality()));
   $('#extBtn').addEventListener('click', () => out.openExternal('pgm'));
   $('#extCfg').addEventListener('click', outputsDialog);
   $('#snapBtn').addEventListener('click', out.snapshot);
@@ -403,6 +404,7 @@ export function refreshUI() {
   lit($('#mcBtn'), 'red', out.multiOn());
   $('#saveBtn').title = S.project && S.project !== 'autosave' ? `Save "${S.project}" (Ctrl+S)` : 'Save this project (Ctrl+S)';
   lit($('#streamBtn'), S.stream.state === 'live' ? 'red' : 'amber', S.stream.state === 'live' || S.stream.state === 'starting');
+  const aq = out.autoQuality(), aqb = $('#aqBtn'); lit(aqb, 'green', aq); aqb.setAttribute('aria-pressed', aq); aqb.title = aq ? 'Auto quality is on: the stream lowers its quality when the connection is slow. Click to keep the quality you chose.' : 'Auto quality is off: the stream keeps the quality you chose. Click to let it adapt to the connection.';
   lit($('#extBtn'), 'white', out.externalOpen('pgm') || out.externalOpen('multi') || out.externalOpen('vertical'));
   $('#osdRec').classList.toggle('hidden', S.rec.state !== 'live');
   $('#osdLive').classList.toggle('hidden', S.stream.state !== 'live');
@@ -1059,7 +1061,8 @@ function streamDialog(loaded = '') {
       <label class="lf">Sound <select id="sAu">${busOpts(s.audio)}</select></label>
       <label class="lf">Video <select id="sE">${opt('x264', 'Encode with x264 (recommended)', s.encode !== 'copy')}${opt('copy', 'Pass through browser H.264 (less CPU)', s.encode === 'copy')}</select></label>
     </div>
-    <label class="lchk"><input type="checkbox" id="sAuto" ${s.auto !== false ? 'checked' : ''}> Automatic quality: lower the quality when the connection is slow, raise it again when it recovers, and reconnect if the connection drops</label>
+    <label class="lchk"><input type="checkbox" id="sAuto" ${s.auto !== false ? 'checked' : ''}> Auto quality: lower the quality when the connection is slow and raise it again when it recovers</label>
+    <p class="hint"><b>Less delay on YouTube:</b> most of the delay is added by YouTube. In YouTube Studio open your stream's settings and set <b>Stream latency</b> to <b>Ultra low-latency</b> before you go live.</p>
     <label class="lchk"><input type="checkbox" id="sRem" ${s.remember ? 'checked' : ''}> Remember stream keys on this computer</label>
     <div class="sec"><p class="sectitle">Status</p><div class="sstat" id="sStat"></div></div>
   </div><div class="row-end"><button class="k sp" id="sSave">Save</button><button class="k" id="sClose">Close</button><button class="k red" id="sGo">Start streaming</button></div>`;
@@ -1091,7 +1094,7 @@ function streamDialog(loaded = '') {
   });
   openRefresh = () => {
     const st = S.stream, ff = NET.info ? (NET.info.ffmpeg ? 'FFmpeg ready' : 'FFmpeg not found: install it and restart the server') : 'Server offline';
-    const stats = st.stats ? `\n${st.stats.fps} fps · ${st.stats.bitrate}${typeof st.behind === 'number' ? ` · ${st.behind.toFixed(1)} s behind` : ''}` : '';
+    const stats = st.stats ? `\n${st.stats.fps} fps${st.stats.bitrate ? ' · ' + st.stats.bitrate : ''}${st.stats.drops ? ` · skipped ahead ${st.stats.drops} time${st.stats.drops === 1 ? '' : 's'} to stay live` : ''}` : '';
     const auto = st.auto && (st.state === 'live' || st.state === 'starting') ? `\nAutomatic quality: ${st.auto.label}${st.auto.lowered ? ` (lowered from ${st.auto.target} because the connection is slow)` : ''}` : '';
     $('#sStat', d).textContent = `${{ off: 'Not streaming', starting: 'Connecting…', live: 'LIVE', error: 'Error', stopped: 'Stopped' }[st.state] || st.state}${st.msg ? ': ' + st.msg : ''}${st.state === 'live' ? stats : ''}${auto}\n${ff}`;
     const go = $('#sGo', d); go.textContent = out.streaming() ? 'Stop streaming' : 'Start streaming';

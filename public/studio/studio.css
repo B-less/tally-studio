@@ -208,7 +208,7 @@ input.fader::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:15px
 #recBtn,#streamBtn{min-width:88px;font-variant-numeric:tabular-nums}
 .toast{bottom:92px}
 
-@media (max-width:1240px){.dock .k{padding:0 7px;font-size:13.5px;letter-spacing:0}.dock .cog{min-width:24px;padding:0 3px}.dock{gap:6px 8px;padding-left:8px;padding-right:8px}.dgroup{gap:4px}#recBtn,#streamBtn{min-width:62px}.bin-head .hint{visibility:hidden}}
+@media (max-width:1400px){.dock .k{padding:0 7px;font-size:13.5px;letter-spacing:0}.dock .cog{min-width:24px;padding:0 3px}.dock{gap:6px 8px;padding-left:8px;padding-right:8px}.dgroup{gap:4px}#recBtn,#streamBtn{min-width:62px}.bin-head .hint{visibility:hidden}}
 
 /* laptop-height windows: lower tiles, so Preview and Program get the height. The Size slider sets the balance. */
 @media (max-height:860px) and (min-width:901px){

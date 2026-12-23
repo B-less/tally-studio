@@ -404,15 +404,19 @@ function startStream(o) {
     if (maxh) args.push('-vf', `scale=w=-2:h='min(${maxh},ih)'`);
     args.push('-c:v', 'libx264', '-preset', preset, '-tune', 'zerolatency', '-pix_fmt', 'yuv420p', '-r', String(fps),
       '-g', String(fps * 2), '-keyint_min', String(fps * 2), '-sc_threshold', '0',
-      '-b:v', vb + 'k', '-maxrate', vb + 'k', '-bufsize', (vb * 2) + 'k');
+      '-b:v', vb + 'k', '-maxrate', vb + 'k', '-bufsize', vb + 'k');
   }
   args.push('-c:a', 'aac', '-b:a', ab + 'k', '-ar', '48000', '-ac', '2', '-map', '0:v:0', '-map', '0:a:0?');
   const fmt = u => /^rtmps?:/i.test(u) ? 'flv' : 'mpegts';
-  if (dests.length === 1) args.push('-f', fmt(dests[0]), dests[0]);
-  else args.push('-flags', '+global_header', '-f', 'tee',
+  // Keep viewers close to live: at most about 2.5 s may wait for the connection. When that is full it is thrown
+  // away and the stream jumps to the newest picture, instead of falling further and further behind.
+  const waiting = String(Math.round((fps + 47) * 2.5)); // packets: one per picture, 47 a second of AAC sound
+  args.push('-flags', '+global_header');
+  if (dests.length === 1) args.push('-f', 'fifo', '-fifo_format', fmt(dests[0]), '-queue_size', waiting, '-drop_pkts_on_overflow', '1', '-restart_with_keyframe', '1', dests[0]);
+  else args.push('-use_fifo', '1', '-fifo_options', `queue_size=${waiting}:drop_pkts_on_overflow=1:restart_with_keyframe=1`, '-f', 'tee',
     dests.map(u => `[f=${fmt(u)}:onfail=ignore]${u.replace(/([[\]|\\])/g, '\\$1')}`).join('|'));
   const redact = redactor(dests);
-  const s = { proc: null, pending: [], tail: [], user: false, replaced: false, t0: o.restart && old ? old.t0 : Date.now(), tSpawn: 0, outSec: 0, stat: null, timer: null, dests: dests.length };
+  const s = { proc: null, pending: [], tail: [], user: false, replaced: false, t0: o.restart && old ? old.t0 : Date.now(), tSpawn: 0, outSec: 0, stat: null, drops: 0, tDrop: 0, live: false, timer: null, dests: dests.length };
   outs.stream = s;
   if (old && o.restart) {
     old.replaced = true; old.user = true;
@@ -439,23 +443,26 @@ function spawnStream(s, args, redact) {
     const parts = line.split(/[\r\n]+/); line = parts.pop();
     for (const p of parts) {
       if (!p.trim()) continue;
-      const st = /frame=\s*(\d+).*?fps=\s*([\d.]+).*?time=\s*(-?)(\d+):(\d+):([\d.]+).*?bitrate=\s*([\d.]+\S*).*?speed=\s*([\d.]+)x/.exec(p);
+      const st = /frame=\s*(\d+).*?fps=\s*([\d.]+).*?time=\s*(-?)(\d+):(\d+):([\d.]+).*?bitrate=\s*(\S+).*?speed=\s*([\d.]+)x/.exec(p);
       if (st) {
         s.outSec = st[3] ? 0 : (+st[4]) * 3600 + (+st[5]) * 60 + (+st[6]);
-        s.stat = { frames: +st[1], fps: +st[2], bitrate: st[7], speed: +st[8] };
-      } else {
+        s.stat = { frames: +st[1], fps: +st[2], bitrate: /\d/.test(st[7]) ? st[7] : '', speed: +st[8] };
+      } else if (/FIFO queue full/.test(p)) { s.drops++; s.tDrop = Date.now(); }
+      else if (!/FIFO queue flushed|^\[(libx264|aac) @/.test(p)) { // the encoders' closing statistics would push the real reason out
         s.tail.push(redact(p.trim()));
         if (s.tail.length > 12) s.tail.shift();
       }
     }
   });
-  // Report every second from a timer, not from FFmpeg's progress lines: FFmpeg goes quiet exactly when the
-  // connection stalls. lag = how far the stream is behind real time; when it grows, the upload is too slow.
+  // Report every second. drops = how often the connection was too slow and the stream skipped ahead.
+  // lag = how far the encoder is behind real time; when it grows, this computer is too slow.
   s.timer = setInterval(() => {
     if (outs.stream !== s || !s.stat) return;
     // the browser's timestamps need not start at zero, so this is only meaningful as a change over time
     const lag = (Date.now() - s.tSpawn) / 1000 - s.outSec;
-    outStatus('stream', 'live', '', { stats: Object.assign({}, s.stat, { lag: Math.round(lag * 10) / 10, queue: proc.stdin.writableLength }), t0: s.t0 });
+    // FFmpeg encodes before the platform has answered, so wait for a few seconds without trouble before saying "live"
+    if (!s.live) { const up = Date.now() - s.tSpawn; if (up < 12000 && (s.outSec < 3 || Date.now() - s.tDrop < 4000)) return; s.live = true; }
+    outStatus('stream', 'live', '', { stats: Object.assign({}, s.stat, { lag: Math.round(lag * 10) / 10, drops: s.drops, queue: proc.stdin.writableLength }), t0: s.t0 });
   }, 1000);
   proc.on('error', e => { if (!s.replaced) outStatus('stream', 'error', 'FFmpeg error: ' + e.message); });
   proc.on('exit', code => {
@@ -465,9 +472,9 @@ function spawnStream(s, args, redact) {
     if (s.user) outStatus('stream', 'stopped', 'Stream stopped');
     else {
       const reason = s.tail.filter(l => /error|failed|refused|invalid|denied|not found|could not|unable/i.test(l)).slice(-3).join(' · ') || s.tail.slice(-2).join(' · ');
-      const hint = /Error opening output|I\/O error|Input\/output|Connection refused|Broken pipe|End of file|Connection reset|Server returned 4/i.test(reason)
+      const hint = /Error opening output|I\/O error|Input\/output|Connection refused|Broken pipe|End of file|Connection reset|Server returned 4|Error opening (rtmps?|srt)|Connection to \S+ failed|Error number -\d+/i.test(reason)
         ? ' The platform did not accept the stream: check the server URL and stream key, and that the live stream is ready on the platform.' : '';
-      outStatus('stream', 'error', `Stream ended (code ${code}).${hint} Details: ${reason}`, { wasLive: !!s.stat, liveFor: s.stat ? Math.round((Date.now() - s.tSpawn) / 1000) : 0 });
+      outStatus('stream', 'error', `Stream ended (code ${code}).${hint} Details: ${reason}`, { wasLive: s.live, liveFor: s.live ? Math.round((Date.now() - s.tSpawn) / 1000) : 0 });
     }
   });
 }

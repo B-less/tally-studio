@@ -153,6 +153,7 @@ export const FUNCTIONS = {
   startstreaming: () => out.startStream(),
   stopstreaming: () => out.stopStream(),
   togglestreaming: () => out.toggleStream(),
+  autoquality: a => out.setAutoQuality(a.value == null || a.value === '' ? !out.autoQuality() : !/^(0|off|false|no)$/i.test(a.value)),
   snapshot: () => out.snapshot(),
   // replay
   replaymark: a => sw.replayMark(num(a.value, S.replay.lastMark)),
