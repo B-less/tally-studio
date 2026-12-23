@@ -1,0 +1,53 @@
+name: Tally Studio native Windows x64
+on:
+  push:
+    branches: ['native/phase1-windows']
+    paths: ['native/**', '.github/workflows/native-windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-phase1-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: Build, install and verify x64
+    runs-on: windows-2022
+    timeout-minutes: 65
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VCPKG_DISABLE_METRICS: '1'
+      VCPKG_DEFAULT_BINARY_CACHE: D:\tally-cache
+      VCPKG_MAX_CONCURRENCY: '4'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.x'
+      - name: Prepare isolated dependency checkout
+        run: |
+          New-Item -Path D:\tally-cache -ItemType Directory -Force
+          git clone --depth 1 --branch 2026.06.24 https://github.com/microsoft/vcpkg.git D:\tally-vcpkg
+          if ($LASTEXITCODE) { throw 'Could not download the pinned vcpkg release.' }
+          D:\tally-vcpkg\bootstrap-vcpkg.bat -disableMetrics
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: D:\tally-cache
+          key: native-win2022-vcpkg-2026-06-24-ffmpeg-core-1
+      - name: Build engine, run CTest and publish WPF
+        run: .\native\scripts\build.ps1 -VcpkgRoot D:\tally-vcpkg -SelfContained
+      - name: Create and test installer
+        run: .\native\scripts\package.ps1
+      - name: Upload Windows installer and checksum
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: TallyStudio-Phase1-Setup-x64
+          path: native/out/Installer/TallyStudio-Phase1-Setup-x64.exe*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

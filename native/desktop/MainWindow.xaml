@@ -1,0 +1,56 @@
+<Window x:Class="Tally.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Tally Studio" Width="770" Height="725"
+ MinWidth="620" MinHeight="440" Background="#0D1720" Foreground="#EEF5F9" FontFamily="Segoe UI" FontSize="14"
+ WindowStartupLocation="CenterScreen" Loaded="OnLoaded" Closed="OnClosed">
+ <ScrollViewer VerticalScrollBarVisibility="Auto">
+ <StackPanel Margin="24,19">
+  <DockPanel Margin="0,0,0,18">
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+    <Button x:Name="RestoreButton" Click="Restore" Visibility="Collapsed">Recover</Button>
+    <Button x:Name="OpenProjectButton" Click="OpenProject">Open project</Button>
+    <Button x:Name="SaveButton" Click="SaveProject" Margin="0">Save as</Button>
+   </StackPanel>
+   <StackPanel Orientation="Horizontal">
+    <Path Fill="#51DAC9" Margin="0,0,12,0" VerticalAlignment="Center" Data="M0,0 H8 V26 H0 Z M12,5 H20 V26 H12 Z M24,12 H32 V26 H24 Z"/>
+    <TextBlock Text="Tally Studio" VerticalAlignment="Center" FontSize="24" FontWeight="SemiBold"/>
+   </StackPanel>
+  </DockPanel>
+  <Border Style="{StaticResource Card}" Background="#103A3D">
+   <StackPanel>
+    <DockPanel>
+     <TextBlock x:Name="Signal" DockPanel.Dock="Right" Foreground="#89ECDB" FontWeight="SemiBold" Text="Connecting"/>
+     <TextBlock Foreground="#89ECDB" FontWeight="SemiBold" Text="PROGRAM    /    1080p60"/>
+    </DockPanel>
+    <TextBlock x:Name="Active" Text="Waiting for engine" FontSize="27" FontWeight="SemiBold" Margin="0,8,0,4" TextTrimming="CharacterEllipsis"/>
+    <TextBlock x:Name="Counters" TextWrapping="Wrap"/>
+   </StackPanel>
+  </Border>
+  <Border Style="{StaticResource Card}">
+   <StackPanel>
+    <TextBlock FontSize="19" FontWeight="SemiBold" Text="Camera"/>
+    <TextBlock x:Name="CameraInfo" Style="{StaticResource Small}" Margin="0,6,0,14"/>
+    <StackPanel Orientation="Horizontal">
+     <Button x:Name="CameraOpen" Click="OpenCamera">Open first camera</Button>
+     <Button x:Name="CameraShow" Click="ShowCamera" Background="#58D6C4" Foreground="#10242B">Send to Program</Button>
+     <Button x:Name="CameraClose" Click="CloseCamera">Close</Button>
+    </StackPanel>
+   </StackPanel>
+  </Border>
+  <Border Style="{StaticResource Card}">
+   <StackPanel>
+    <TextBlock x:Name="Clip" FontSize="19" Text="Video file" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+    <TextBlock x:Name="FileInfo" Style="{StaticResource Small}" Margin="0,6,0,14"/>
+    <StackPanel Orientation="Horizontal">
+     <Button x:Name="Choose" Click="ChooseFile">Open video</Button>
+     <Button x:Name="FileShow" Click="ShowFile" Background="#58D6C4" Foreground="#10242B">Send to Program</Button>
+     <Button x:Name="FileClose" Click="CloseFile">Close</Button>
+    </StackPanel>
+   </StackPanel>
+  </Border>
+  <TextBlock x:Name="Adapter" Style="{StaticResource Small}" Margin="0,5,0,5"/>
+  <TextBlock x:Name="Note" TextWrapping="Wrap" Foreground="#F6CA82" Margin="0,0,0,8"/>
+  <Button x:Name="Reconnect" HorizontalAlignment="Left" Click="ConnectAgain" Visibility="Collapsed">Start or reconnect engine</Button>
+  <TextBlock Style="{StaticResource Small}" Margin="0,10,0,0" Text="Video only. Files start on open and hold their last frame. Close this panel to leave the engine running. Close the Program window to stop it."/>
+ </StackPanel>
+ </ScrollViewer>
+</Window>
