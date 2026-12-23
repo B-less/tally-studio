@@ -397,7 +397,7 @@ export function refreshUI() {
   $('#pgmName').textContent = pg ? pg.name : '';
   $('#pvwName').textContent = S.next.bkgd ? (pv ? pv.name : '') : (pg ? pg.name + ' (overlay only)' : '');
   $('#osdTrans').textContent = `${STYLES[S.style]} ${S.rate.toFixed(2)}`;
-  $$('#quickBtns .k').forEach((b, i) => { const q = S.quick[i]; b.innerHTML = `${esc(STYLES[q.style])}<small>${(+q.rate).toFixed(2)} s</small>`; });
+  $$('#quickBtns .k').forEach((b, i) => { const q = S.quick[i]; b.textContent = STYLES[q.style]; b.title = `${STYLES[q.style]}, ${(+q.rate).toFixed(2)} s (F${i + 1}). Right-click to change it.`; });
   const lit = (el, cls, on) => { el.className = el.className.replace(/\s(red|green|amber|white|blue|blink)\b/g, '') + (on ? ' ' + cls : ''); };
   lit($('#midAuto'), 'red', !!S.trans);
   lit($('#recBtn'), 'red', S.rec.state === 'live');

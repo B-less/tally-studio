@@ -33,7 +33,7 @@ body{overflow:hidden}
 
 /* ---------- monitors ---------- */
 /* --mh is the picture height. fitScreens() in ui.js sets it to all the height the inputs below don't need; any width left over goes to the transition column. */
-.monitors{--mh:41vh;grid-area:mon;display:grid;grid-template-columns:minmax(0,calc(var(--mh) * 16 / 9 + 4px)) minmax(168px,1fr) minmax(0,calc(var(--mh) * 16 / 9 + 4px));gap:12px;align-items:start}
+.monitors{--mh:41vh;grid-area:mon;display:grid;grid-template-columns:minmax(0,calc(var(--mh) * 16 / 9 + 4px)) minmax(148px,1fr) minmax(0,calc(var(--mh) * 16 / 9 + 4px));gap:12px;align-items:start}
 .mon{min-width:0;width:100%}
 .mhead{display:flex;align-items:center;gap:10px;height:28px;padding:0 10px;color:#fff;border-radius:6px 6px 0 0}
 .pvwmon .mhead{background:var(--green)} .pgmmon .mhead{background:var(--red)}
@@ -48,21 +48,22 @@ body{overflow:hidden}
 .osd{margin-left:auto;display:flex;gap:6px;flex:0 0 auto}
 .badge{font:400 13px/1 var(--mono);color:#fff;background:rgba(0,0,0,.45);padding:4px 6px 3px;border-radius:3px}
 .badge.rec{background:#000;color:var(--red-hot)} .badge.live{background:#fff;color:#A3140E}
-.mid{display:grid;gap:9px;align-content:center;align-self:stretch}
-.mid .k{width:100%;min-width:0;padding:0 4px}
-.take{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.take .k.big{min-height:clamp(46px,8vh,72px)}
-.mid .keys{gap:7px}
-.mid #tbar{width:100%;height:30px;margin:0;-webkit-appearance:none;appearance:none;background:transparent;cursor:ew-resize}
-#tbar::-webkit-slider-runnable-track{height:10px;background:var(--groove);border-radius:5px;box-shadow:inset 0 1px 3px #000,0 1px 0 rgba(255,255,255,.08)}
-#tbar::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:30px;margin-top:-10px;border-radius:4px;border:1px solid #000;background:linear-gradient(90deg,#D9DEE2,#8F979E 46%,#4c5359 50%,#8F979E 54%,#B6BDC3)}
-.autoset{display:grid;grid-template-columns:minmax(0,1fr) 66px;gap:6px}
+/* small on purpose: the pictures matter more than the buttons between them */
+.mid{display:grid;gap:6px;align-content:center;align-self:stretch;width:100%;max-width:190px;justify-self:center}
+.mid .k{width:100%;min-width:0;padding:0 4px;font-size:12px}
+.mid .k:not(.big){min-height:27px!important}
+.take{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.take .k.big{min-height:38px;font-size:15px}
+.mid .keys{gap:6px}
+.mid #tbar{width:100%;height:22px;margin:0;-webkit-appearance:none;appearance:none;background:transparent;cursor:ew-resize}
+#tbar::-webkit-slider-runnable-track{height:8px;background:var(--groove);border-radius:5px;box-shadow:inset 0 1px 3px #000,0 1px 0 rgba(255,255,255,.08)}
+#tbar::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:22px;margin-top:-7px;border-radius:4px;border:1px solid #000;background:linear-gradient(90deg,#D9DEE2,#8F979E 46%,#4c5359 50%,#8F979E 54%,#B6BDC3)}
+.autoset{display:grid;grid-template-columns:minmax(0,1fr) 62px;gap:6px}
 .autoset select,.autoset input,.mixer select{background:var(--lcd);border:1px solid var(--lcd-line);border-radius:4px;color:var(--lcd-ink);min-height:32px;min-width:0;width:100%;padding:0 6px;font:500 13px var(--sans)}
+.autoset select,.autoset input{min-height:27px}
 .autoset label{display:flex;align-items:center;gap:3px;color:var(--silk);font-size:13px}
 .autoset input{font-family:var(--mono);padding:0 0 0 5px}
-.qk{display:grid;gap:2px;align-content:center;line-height:1.05;min-height:38px!important;letter-spacing:.02em!important;text-transform:none!important}
-.qk small{font:400 11px/1 var(--mono);letter-spacing:0;opacity:.8}
-@media (max-height:760px){.mid{gap:6px}.mid .k:not(.big){min-height:32px!important}.qk small{display:none}}
+.qk{display:grid;align-content:center;line-height:1.05;letter-spacing:.02em!important;text-transform:none!important}
 
 /* ---------- inputs ---------- */
 .bin{grid-area:bin;min-width:0;min-height:0;display:flex;flex-direction:column}
