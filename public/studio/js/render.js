@@ -1,6 +1,7 @@
 // Compositing: sources, titles, scenes, chroma key, transitions, overlays, replay buffer.
 import { S, getInput, sceneRects, TYPES, videoEl } from './state.js';
 import { drawSet } from './vset.js';
+import { drawVmixTitle } from './gtitle.js';
 import { mk, clamp, pad, hexToRgb } from './util.js';
 import { level } from './audio.js';
 import { drawDesign, tickerPx } from './design.js';
@@ -366,6 +367,7 @@ export function drawSource(ctx, inp, x, y, w, h, t, depth = 0, raw = false) {
     case 'title': drawTitle(ctx, inp, x, y, w, h, t); return;
     case 'scene': drawSceneInput(ctx, inp, x, y, w, h, t, depth); return;
     case 'vset': if (inp.rt.status) placeholder(ctx, inp, x, y, w, h); else drawSet(ctx, inp, x, y, w, h, t, depth, drawSource, R.ui); return;
+    case 'gt': if (inp.rt.status) placeholder(ctx, inp, x, y, w, h); else drawVmixTitle(ctx, inp, x, y, w, h, t, R.ui); return;
     case 'replay': drawReplay(ctx, inp, x, y, w, h); return;
     case 'black': ctx.fillStyle = '#000'; ctx.fillRect(x, y, w, h); return;
     case 'audio': case 'audiofile': {
@@ -502,8 +504,9 @@ export function drawOverlay(ctx, i, a, w, h, t) {
   } else ctx.globalAlpha = Math.min(1, a);
   if (o.layout === 'pip') {
     const r = pipRect(o, w, h);
-    if (o.border) { const b = Math.max(1.5, w * 0.0028); ctx.fillStyle = '#fff'; ctx.fillRect(r.x - b, r.y - b, r.w + 2 * b, r.h + 2 * b); }
-    if (!['title', 'image'].includes(inp.type)) { ctx.fillStyle = '#000'; ctx.fillRect(r.x, r.y, r.w, r.h); }
+    const clear = ['title', 'gt', 'image'].includes(inp.type); // see-through graphics have no box or border behind them
+    if (o.border && !clear) { const b = Math.max(1.5, w * 0.0028); ctx.fillStyle = '#fff'; ctx.fillRect(r.x - b, r.y - b, r.w + 2 * b, r.h + 2 * b); }
+    if (!clear) { ctx.fillStyle = '#000'; ctx.fillRect(r.x, r.y, r.w, r.h); }
     drawSource(ctx, inp, r.x, r.y, r.w, r.h, t);
   } else drawSource(ctx, inp, 0, 0, w, h, t);
   ctx.restore();
@@ -557,7 +560,7 @@ function drawStingers(c, w, h, t) {
 export function renderThumb(ctx, inp, t) {
   R.ui = true;
   const w = ctx.canvas.width, h = ctx.canvas.height;
-  if (inp.type === 'title' || inp.chroma.on) {
+  if (inp.type === 'title' || inp.type === 'gt' || inp.chroma.on) {
     // checkerboard so transparent graphics are visible
     ctx.fillStyle = '#15191c'; ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#1c2125';

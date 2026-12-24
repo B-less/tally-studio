@@ -1,4 +1,5 @@
 // Studio user interface: top bar, monitors, inputs bin, audio mixer and all dialogs.
+import { titleFields, setTitleText, titleIn } from './gtitle.js';
 import { setLayers, goShot, shotName, shift, setShift } from './vset.js';
 import { S, TYPES, TITLE_TEMPLATES, STYLES, WIPES, LAYOUTS, OVL_TRANS, getInput, inputNum, tally, videoEl, isVideoLike, newInput } from './state.js';
 import { $, $$, esc, clamp, fmtDb, fmtTime, toast, changed, upload, friendly, download, stamp } from './util.js';
@@ -106,6 +107,7 @@ function cardHtml(inp) {
       if (!n) live = b; else extra += `<div class="cextra"><span class="lname">${nm}</span>${b}</div>`;
     });
   }
+  if (inp.type === 'gt' && inp.rt.doc && titleFields(inp).time) live = '<button class="cb" data-a="gcd" title="Countdown: start or stop">Start</button><button class="cb" data-a="gcr" title="Countdown: back to the full time">Reset</button>';
   if (inp.type === 'vset' && inp.vs && inp.vs.shots.length > 1) extra = `<div class="cextra" role="group" aria-label="Camera shots">${inp.vs.shots.slice(0, 4).map((s, k) => `<button class="cb" data-a="sh:${k}" title="Move to: ${esc(s.name)}">${esc(shotName(s.name))}</button>`).join('')}</div>`;
   if (inp.type === 'list' || inp.type === 'photos') extra = `<div class="cextra">${inp.type === 'photos' ? '<button class="cb" data-a="play" title="Play or pause">&#9654;</button>' : ''}<button class="cb" data-a="prev">Prev</button><button class="cb" data-a="next">Next</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
   return `<div class="chead"><span class="num"></span><span class="cname"></span><button class="cg ctag" data-a="tag" title="Colour label" aria-label="Colour label"><i></i></button></div>
@@ -125,7 +127,7 @@ const KINDS = {
   all: ['All', null],
   live: ['Live', ['camera', 'screen', 'web', 'guest', 'netstream', 'delay']],
   media: ['Media', ['video', 'list', 'image', 'photos', 'replay']],
-  gfx: ['Graphics', ['title', 'scene', 'vset', 'color', 'bars', 'clock', 'black']],
+  gfx: ['Graphics', ['title', 'gt', 'scene', 'vset', 'color', 'bars', 'clock', 'black']],
   audio: ['Audio', ['audio', 'audiofile']]
 };
 // colour labels are free for the user to group inputs; none of them is a tally colour (red, green, amber)
@@ -194,7 +196,7 @@ function refreshFilters() {
 }
 function buildCards() {
   const cards = $('#cards');
-  const sig = S.inputs.map(i => i.id + i.type + (i.ptz && i.ptz.on ? 'P' : '') + (i.go ? 'G' : '') + (i.type === 'title' ? i.title.template + i.title.teamA + i.title.teamB + JSON.stringify(titleParts(i.title)) : '')).join('|');
+  const sig = S.inputs.map(i => i.id + i.type + (i.ptz && i.ptz.on ? 'P' : '') + (i.go ? 'G' : '') + (i.type === 'gt' && i.rt.doc ? 'T' : '') + (i.type === 'title' ? i.title.template + i.title.teamA + i.title.teamB + JSON.stringify(titleParts(i.title)) : '')).join('|');
   if (sig === cardSig) return;
   cardSig = sig;
   cards.innerHTML = '';
@@ -237,10 +239,12 @@ function refreshCards(tl) {
       const b = r.btn('cd'); if (b) { b.textContent = inp.title.cd.run ? 'Stop' : 'Clock'; b.className = 'cb' + (inp.title.cd.run ? ' green' : ''); }
       for (const p of liveParts(inp.title)) { const q = r.btn('lv:' + p.key); if (!q) continue; const on = p.kind === 'timer' ? p.cd.run : tickerOn(p.h); q.textContent = p.kind === 'timer' ? (on ? 'Stop' : 'Start') : on ? 'Pause' : 'Run'; q.className = 'cb' + (p.kind === 'timer' && on ? ' green' : p.kind === 'ticker' && !on ? ' amber' : ''); }
     }
+    if (inp.type === 'gt') { const b = r.btn('gcd'); if (b) { b.textContent = inp.gt.cd.run ? 'Stop' : 'Start'; b.className = 'cb' + (inp.gt.cd.run ? ' green' : ''); } }
     if (inp.vs) inp.vs.shots.forEach((_, k) => { const b = r.btn('sh:' + k); if (b) b.className = 'cb' + (k === inp.vs.shot ? ' on' : ''); });
     if (r.item) { const L = inp.type === 'photos' ? inp.show : inp.list; r.item.textContent = L.items.length ? `${L.index + 1} / ${L.items.length}` : 'Empty'; }
   });
 }
+const mediaPics = async () => { try { return (await (await fetch('/api/media')).json()).filter(f => f.kind === 'image'); } catch (e) { return []; } };
 function onCardClick(e) {
   const c = e.target.closest('.card'); if (!c) return;
   const inp = getInput(c.dataset.id); if (!inp) return;
@@ -253,6 +257,8 @@ function onCardClick(e) {
     if (a[1] === 'r') cdReset(p.cd); else if (p.kind === 'timer') cdRun(p.cd, !p.cd.run); else tickerRun(p.h, !tickerOn(p.h));
     changed(); e.stopPropagation(); return;
   }
+  if (a === 'gcd') { inp.gt.count = true; cdRun(inp.gt.cd, !inp.gt.cd.run); changed(); return; }
+  if (a === 'gcr') { inp.gt.count = true; cdReset(inp.gt.cd); changed(); return; }
   if (a.startsWith('sh:')) { goShot(inp, +a.slice(3), e.shiftKey); changed(); return; }
   switch (a) {
     case 'cut': sw.setProgram(inp.id); break;
@@ -587,6 +593,14 @@ export async function editInput(inp, isNew, tab) {
         <p class="hint">Layer 1 is at the back. "Stacked full frame" layers inputs on top of each other, for example a camera with a title over it.</p>`;
       break;
     }
+    case 'gt': {
+      const f = titleFields(inp), pics = f.pics.length ? await mediaPics() : [];
+      typeHtml = `<p class="hint">${inp.gt.dir ? esc(inp.gt.dir) + ', ' : ''}${esc(inp.gt.file)}</p>${sec('Texts')}${f.texts.map((x, k) => `<label class="lf">${esc(x.name)} ${x.long ? `<textarea data-gt="${k}" rows="2">${esc(x.value)}</textarea>` : `<input type="text" data-gt="${k}" value="${esc(x.value)}">`}</label>`).join('') || '<p class="hint">This title has no texts to change.</p>'}
+        ${f.time ? `${sec('Time')}<label class="lf">Shows <select id="fGtCount">${opt('', 'The time of day', !inp.gt.count)}${opt('1', 'A countdown', inp.gt.count)}</select></label><label class="lf">Countdown from <input type="text" id="fGtDur" value="${Math.floor(inp.gt.cd.dur / 60)}:${String(inp.gt.cd.dur % 60).padStart(2, '0')}" placeholder="5:00"></label>` : ''}
+        ${f.pics.length ? `${sec('Pictures')}${f.pics.map((x, k) => `<label class="lf">${esc(x.name)} <select data-gi="${k}">${opt('', 'The title\'s own picture', !x.url)}${pics.concat(x.url && !pics.some(p => p.url === x.url) ? [{ url: x.url, name: x.url.split('/').pop() }] : []).map(p => opt(p.url, p.name, p.url === x.url)).join('')}</select></label>`).join('')}<p class="hint">To use a new picture, add it with Add input, Image first. The title's own picture can be an example such as "Your image", so choose yours before it goes on air.</p>` : ''}
+        ${sec('Animation')}<div class="lbtns"><button type="button" class="lbtn" id="fGtPlay">Play the entrance again</button></div><p class="hint">Put the title in an overlay to use its own entrance and exit. You see them on program only. Previews always show it in place.</p>`;
+      break;
+    }
     case 'vset': {
       const ls = setLayers(inp).map((l, k) => [l, k]).filter(([l]) => l.dyn).sort((a, b) => b[0].holder - a[0].holder), v = inp.vs;
       typeHtml = `${sec('Camera shot')}<div class="lbtns" id="fSets" role="group" aria-label="Camera shot">${v.shots.map((s, k) => `<button type="button" class="lbtn" data-shot="${k}">${esc(shotName(s.name))}</button>`).join('')}</div>
@@ -695,7 +709,7 @@ export async function editInput(inp, isNew, tab) {
       <p class="hint">One function per line, as in the HTTP API. {input} means this input. Help lists every function.</p>`;
 
   // tabs: [key, name, content, is it in use]
-  const SRC = { title: 'Title', scene: 'Layers', vset: 'Set', photos: 'Photos', delay: 'Delay', replay: 'Replay', guest: 'Guest', color: 'Colour', clock: 'Clock', list: 'Playlist' };
+  const SRC = { title: 'Title', scene: 'Layers', vset: 'Set', gt: 'Title', photos: 'Photos', delay: 'Delay', replay: 'Replay', guest: 'Guest', color: 'Colour', clock: 'Clock', list: 'Playlist' };
   const moved = () => inp.zoom !== 1 || inp.panX || inp.panY || inp.rot || inp.flipH || inp.flipV || inp.crop.l || inp.crop.r || inp.crop.t || inp.crop.b;
   const tabs = [
     ['src', SRC[t] || 'Source', typeHtml, null], ['pic', 'Picture', pic, moved], ['cc', 'Colour correction', cc, () => inp.cc.on], ['key', 'Chroma key', chroma, () => inp.chroma.on],
@@ -795,6 +809,15 @@ export async function editInput(inp, isNew, tab) {
     if (inp.layout === 'custom') inp.rects = arr.map((v, k) => (v ? inp.rects[k] || [0.25, 0.25, 0.5, 0.5, 1] : null)).filter(Boolean);
     inp.layers = arr.filter(Boolean); changed();
   }));
+  // vMix title
+  if (t === 'gt') {
+    const f = titleFields(inp);
+    d.querySelectorAll('[data-gt]').forEach(el => el.addEventListener('change', () => { setTitleText(inp, '#' + el.dataset.gt, el.value); changed(); }));
+    d.querySelectorAll('[data-gi]').forEach(el => el.addEventListener('change', () => { const n = f.pics[el.dataset.gi].name; if (el.value) inp.gt.img[n] = el.value; else delete inp.gt.img[n]; changed(); }));
+    const c = $('#fGtCount', d), u = $('#fGtDur', d);
+    if (c) { c.addEventListener('change', () => { inp.gt.count = !!c.value; changed(); }); u.addEventListener('change', () => { const s = parseTime(u.value); if (s) { cdSet(inp.gt.cd, s); inp.gt.count = true; c.value = '1'; changed(); } else toast('Type a time such as 5:00.'); }); }
+    $('#fGtPlay', d).addEventListener('click', () => { if (!titleIn(inp)) toast('This title has no entrance of its own.'); });
+  }
   // virtual set
   if (t === 'vset') {
     const v = inp.vs, sh = () => v.shots[v.shot], place = () => v.layers[$('#fPl', d).value] || null, put = (sel, x) => { const el = $(sel, d); if (el) el.value = x; };

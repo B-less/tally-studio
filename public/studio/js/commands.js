@@ -1,5 +1,6 @@
 // One command dispatcher for keyboard, panel, remote controller and the HTTP function API.
 import { goShot, shotName } from './vset.js';
+import { setTitleText, titleFields } from './gtitle.js';
 import { S, findInput, STYLES, WIPES, BANK, OVL_COUNT } from './state.js';
 import { clamp, changed } from './util.js';
 import * as sw from './switcher.js';
@@ -30,6 +31,7 @@ function transOpts(a) {
   return Object.keys(o).length ? o : null;
 }
 function setTitleField(i, field, value) {
+  if (i.type === 'gt') { setTitleText(i, field, value); return; }
   const T = i.title, f = String(field || '').toLowerCase();
   const map = { name: 'name', title: 'title', text: 'text', label: 'label', headline: 'headline', sub: 'sub', teama: 'teamA', teamb: 'teamB',
     scorea: 'scoreA', scoreb: 'scoreB', period: 'period', accent: 'accent', cdlabel: 'cdLabel', speed: 'speed', bg: 'bg' };
@@ -43,7 +45,9 @@ function setTitleField(i, field, value) {
 
 // a countdown or ticker in a title: Part = its name on the canvas, its place (1, 2...) or nothing for the first one
 function part(a, kind) {
-  const i = inp(a), l = liveParts(i.title).filter(p => p.kind === kind), q = String(a.part ?? '').trim();
+  const i = inp(a);
+  if (i.type === 'gt') { if (kind !== 'timer' || !titleFields(i).time) throw new Error('That title has no ' + (kind === 'timer' ? 'countdown' : 'ticker to pause')); i.gt.count = true; return i.gt.cd; }
+  const l = liveParts(i.title).filter(p => p.kind === kind), q = String(a.part ?? '').trim();
   const p = q ? l.find(x => x.key === q) || l.find(x => x.name.toLowerCase() === q.toLowerCase()) || l[parseInt(q, 10) - 1] : l[0];
   if (!p) throw new Error(q ? `No ${kind === 'timer' ? 'countdown' : 'ticker'} called ${q} in that input` : `That input has no ${kind === 'timer' ? 'countdown' : 'ticker'}`);
   return kind === 'timer' ? p.cd : p.h;

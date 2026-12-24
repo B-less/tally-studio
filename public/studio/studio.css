@@ -1,3 +1,4 @@
+@font-face{font-family:"Bebas Neue";src:url(/shared/fonts/bebas-neue.woff2) format("woff2");font-display:swap}
 /* Studio look: flat slate panels, square buttons, orange Preview and green Program (Output).
    Only the studio page changes these; the phone controller and guest page keep the values in shared/tally.css. */
 :root{
@@ -530,3 +531,6 @@ dialog.xwide{width:min(1060px,calc(100vw - 24px))}
 #ovq .k{position:relative}#ovq .k.has::after{content:"";position:absolute;right:3px;top:3px;width:4px;height:4px;border-radius:50%;background:var(--silk)}
 /* a new version of the app */
 .updbtn{margin:0 auto 0 16px;border:0;background:none;color:var(--silk);font:600 12px/1 var(--sans);padding:3px 8px}.updbtn.on{background:var(--pvw);color:#1A0E00;cursor:pointer}.updbtn:not(:disabled){cursor:pointer}.updbtn[hidden]{display:none}
+.gitem.gt img{background:#4b555d;object-fit:contain}
+#gtPage{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+#gtFind{align-self:flex-start;width:min(320px,100%);padding:8px 10px;background:var(--well,#101418);color:inherit;border:1px solid #46515a;font:inherit}

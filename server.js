@@ -49,9 +49,9 @@ const DIRS = {
   proj: path.join(DATA, 'projects'),
   certs: path.join(DATA, 'certs'),
   replays: path.join(DATA, 'replays'),
-  sets: path.join(DATA, 'sets')
+  sets: path.join(DATA, 'sets'), titles: path.join(DATA, 'titles')
 };
-for (const k of ['media', 'rec', 'proj', 'certs', 'replays', 'sets']) fs.mkdirSync(DIRS[k], { recursive: true });
+for (const k of ['media', 'rec', 'proj', 'certs', 'replays', 'sets', 'titles']) fs.mkdirSync(DIRS[k], { recursive: true });
 
 function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
 const CFG_DEFAULTS = {
@@ -721,6 +721,31 @@ async function sets(req, res, q, route) {
   try { await require('stream/promises').pipeline(req, fs.createWriteStream(path.join(to, name))); return sendJson(res, { ok: true }); }
   catch (e) { if (!res.writableEnded) send(res, 500, e.code === 'ENOSPC' ? 'The disk is full' : 'The file could not be written'); }
 }
+/* ---------- titles in the vMix formats: one folder per kind, copied from vMix or chosen by the user ---------- */
+const TITLE_FILE = /\.(gtzip|xaml|png|jpe?g)$/i;
+const VMIX_TITLES = VMIX_SETS.map(d => path.join(path.dirname(d), 'titles'));
+async function titleDirs(base) {
+  const out = [], names = [''].concat((await fsp.readdir(base, { withFileTypes: true }).catch(() => [])).filter(e => e.isDirectory()).map(e => e.name));
+  for (const dir of names) { const all = (await fsp.readdir(path.join(base, dir), { withFileTypes: true }).catch(() => [])).filter(f => f.isFile() && TITLE_FILE.test(f.name)).map(f => f.name), files = all.filter(f => /\.(gtzip|xaml)$/i.test(f)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })); if (files.length) out.push({ dir, files, all }); }
+  return out;
+}
+async function titles(req, res, q, route) {
+  if (!ownPage(req)) return send(res, 403, 'Only the studio can use the titles');
+  const count = l => l.reduce((n, d) => n + d.files.length, 0);
+  if (route === 'titles') { let vmix = 0; for (const d of VMIX_TITLES) vmix = vmix || count(await titleDirs(d)); return sendJson(res, { vmix, titles: (await titleDirs(DIRS.titles)).map(d => ({ dir: d.dir, files: d.files })) }); }
+  if (!['PUT', 'POST'].includes(req.method)) return send(res, 405, 'Use POST');
+  if (route === 'title-vmix') {
+    try { for (const base of VMIX_TITLES) { const l = await titleDirs(base); if (!l.length) continue; for (const d of l) { const to = path.join(DIRS.titles, d.dir ? cleanName(d.dir) : ''); await fsp.mkdir(to, { recursive: true }); for (const f of d.all) await fsp.copyFile(path.join(base, d.dir, f), path.join(to, cleanName(f))); } return sendJson(res, { count: count(l) }); } }
+    catch (e) { return send(res, 500, e.code === 'ENOSPC' ? 'The disk is full' : 'The titles could not be copied'); }
+    return send(res, 404, 'vMix was not found on this computer');
+  }
+  const dir = q.get('dir') ? cleanName(q.get('dir'), '') : '', name = cleanName(q.get('name'), ''), to = path.join(DIRS.titles, dir);
+  if (route !== 'title-file' || !TITLE_FILE.test(name) || (to !== DIRS.titles && path.dirname(to) !== DIRS.titles)) return send(res, 400, 'Not a file of a title');
+  if (+req.headers['content-length'] > 50e6) return send(res, 413, 'That file is too big');
+  await fsp.mkdir(to, { recursive: true });
+  try { await require('stream/promises').pipeline(req, fs.createWriteStream(path.join(to, name))); return sendJson(res, { ok: true }); }
+  catch (e) { if (!res.writableEnded) send(res, 500, e.code === 'ENOSPC' ? 'The disk is full' : 'The file could not be written'); }
+}
 /* ---------- instant replay events: saved by the studio in its own format (see replay.js), and made into MP4 on request ---------- */
 async function replays(req, res, q, route) {
   if (!ownPage(req) || !['PUT', 'POST'].includes(req.method)) return send(res, 403, 'Only the studio can change replays');
@@ -853,6 +878,7 @@ async function api(req, res, u, route) {
     let o; try { o = JSON.parse((await readBody(req, 8192)).toString('utf8')); } catch { return send(res, 400, 'Not JSON'); }
     return sendJson(res, await webPages(o));
   }
+  if (route === 'titles' || route.startsWith('title-')) return titles(req, res, q, route);
   if (route === 'sets' || route.startsWith('set-')) return sets(req, res, q, route);
   if (route === 'update' && req.method === 'POST') {
     if (!ownPage(req)) return send(res, 403, 'Only the studio can do that');
@@ -931,6 +957,7 @@ async function handle(req, res) {
     if (p === '/api' || p === '/api/') return apiFunction(req, res, u);
     if (p.startsWith('/api/')) return await api(req, res, u, p.slice(5).replace(/\/$/, ''));
     if (p.startsWith('/media/')) { const f = safeJoin(DIRS.media, p.slice(7)); return f ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
+    if (p.startsWith('/mytitles/')) { const f = safeJoin(DIRS.titles, p.slice(10)); return f && TITLE_FILE.test(f) ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
     if (p.startsWith('/mysets/')) { const f = safeJoin(DIRS.sets, p.slice(8)); return f && SET_FILE.test(f) ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
     if (p.startsWith('/replays/')) { const f = safeJoin(DIRS.replays, p.slice(9)); return f ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
     if (p.startsWith('/recordings/')) { const f = safeJoin(DIRS.rec, p.slice(12)); return f ? sendFile(req, res, f) : send(res, 404, 'Not found'); }

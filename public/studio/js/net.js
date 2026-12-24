@@ -1,4 +1,5 @@
 // Link to the server: remote commands, state publishing, thumbnails, levels, tally, remote guests (WebRTC).
+import { titleFields } from './gtitle.js';
 import { titleParts, liveParts, tickerOn } from './design.js';
 import { connect } from '/shared/link.js';
 import { runningNames } from './automation.js';
@@ -75,6 +76,10 @@ export function snapshotState() {
           teamA: T.teamA, teamB: T.teamB, scoreA: T.scoreA, scoreB: T.scoreB, period: T.period, cdLabel: T.cdLabel,
           parts: titleParts(T), live: Object.fromEntries(liveParts(T).map(p => [p.key, p.kind === 'timer' ? { run: p.cd.run, dur: p.cd.dur, left: Math.ceil(cdLeft(p)) } : { run: tickerOn(p.h) }])),
           ...(T.template === 'canvas' ? Object.fromEntries(T.items.filter(q => q.type === 'ticker' && !q.bind).map(q => [q.id, q.text])) : {}), cd: { dur: T.cd.dur, run: T.cd.run, left: Math.ceil(cdLeft(T)) } };
+      }
+      if (i.type === 'gt' && i.rt.doc) {
+        const f = titleFields(i), c = i.gt.cd; // the same form as other titles, so the phone page can show it
+        o.title = { template: 'vMix title', parts: { fields: f.texts.map((x, k) => ['#' + k, x.name, x.long]), timers: f.time ? [['main', 'Timer']] : [], tickers: [] }, live: { main: { run: c.run, dur: c.dur, left: Math.ceil(cdLeft(i.gt)) } }, ...Object.fromEntries(f.texts.map((x, k) => ['#' + k, x.value])) };
       }
       if (i.type === 'guest') o.guest = !!i.rt.guestId;
       return o;

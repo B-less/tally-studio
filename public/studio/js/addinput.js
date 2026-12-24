@@ -7,6 +7,7 @@ import { openCanvas } from './canvas.js';
 import { R } from './render.js';
 import { SETS } from './sets.js';
 import { listSets, makeSet, setName, importFolder } from './vset.js';
+import { titlePage } from './gtitle.js';
 import { openLink, isStream } from './weblink.js';
 
 const GROUPS = {
@@ -71,9 +72,9 @@ export function openAdd(d, H, editInput) {
   const show = async () => {
     const my = ++seq, t = sel; thumbs = [];
     if (t === 'title') {
-      pane.innerHTML = head(t) + `<div class="lbtns" role="group" aria-label="Title designs">${Object.entries(GALLERY_CATS).map(([k, l]) => `<button class="lbtn${k === gcat ? ' on' : ''}" aria-pressed="${k === gcat}" data-gc="${k}">${l}</button>`).join('')}</div>` + titles(GALLERY.filter(g => g.cat === gcat));
+      pane.innerHTML = head(t) + `<div class="lbtns" role="group" aria-label="Title designs">${[...Object.entries(GALLERY_CATS), ['vmix', 'vMix titles']].map(([k, l]) => `<button class="lbtn${k === gcat ? ' on' : ''}" aria-pressed="${k === gcat}" data-gc="${k}">${l}</button>`).join('')}</div>` + (gcat === 'vmix' ? '<div id="gtPage"></div>' : titles(GALLERY.filter(g => g.cat === gcat)));
       pane.querySelectorAll('[data-gc]').forEach(b => b.addEventListener('click', () => { gcat = b.dataset.gc; show(); const n = pane.querySelector(`[data-gc="${gcat}"]`); if (n) n.focus({ preventScroll: true }); }));
-      bindTitles(); return;
+      if (gcat === 'vmix') titlePage($('#gtPage', pane), i => add(i, x => x.rt.status || editInput(x, false, 'src')), () => my === seq); else bindTitles(); return;
     }
     if (t === 'vset') {
       const who = S.inputs.filter(i => PEOPLE.includes(i.type)), first = who.find(i => i.type === 'camera' || i.type === 'guest');

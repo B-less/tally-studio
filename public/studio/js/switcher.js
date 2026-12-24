@@ -1,6 +1,7 @@
 // Switching logic ported from the Tally live switcher and extended:
 // cut / auto / T-bar, next-transition (background + key), 4 overlays, fade to black,
 // quick transitions, stinger transitions and instant-replay playback.
+import { titleOut } from './gtitle.js';
 import { S, getInput, findInput, videoEl, tally } from './state.js';
 import { clamp, changed, toast } from './util.js';
 import { onTake, safePlay, stopOffAir } from './media.js';
@@ -146,6 +147,10 @@ function ovlSting(o, on) {
 function ovlMove(o, on, cutIt) {
   o.onAir = on;
   if (!cutIt && o.trans === 'stinger' && ovlSting(o, on)) { changed(); return; }
+  // titles with their own entrance and exit use those in place of the overlay's
+  const own = getInput(o.input), gt = !cutIt && own && own.type === 'gt' && own.rt.doc;
+  if (gt && on && own.rt.move) { o.moving = false; tween(o, 'alpha', 1, 0); changed(); return; }
+  if (gt && !on) { const sec = titleOut(own); if (sec) { o.moving = true; tween(o, 'alpha', 1, sec, () => { o.alpha = 0; o.moving = false; changed(); }); changed(); return; } }
   const dur = cutIt || o.trans === 'cut' ? 0 : o.dur;
   o.moving = dur > 0;
   tween(o, 'alpha', on ? 1 : 0, dur, () => { o.moving = false; changed(); });

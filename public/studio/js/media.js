@@ -1,5 +1,6 @@
 // Runtime sources for inputs: cameras, screens, files, playlists, mics, guests.
 import { loadSet } from './vset.js';
+import { loadTitle, titleIn } from './gtitle.js';
 import { S, getInput, videoEl } from './state.js';
 import { A, ensureAudio, attach, detach, audioReady } from './audio.js';
 import { changed, friendly, toast } from './util.js';
@@ -222,6 +223,7 @@ export async function activate(inp, { gesture = false } = {}) {
       case 'netstream': await loadNet(inp); break;
       case 'web': await openPage(inp); break;
       case 'guest': if (!inp.rt.guestId) { teardown(inp); inp.rt.status = 'Waiting for a guest'; } break;
+      case 'gt': teardown(inp); await loadTitle(inp); break;
       case 'vset': teardown(inp); await loadSet(inp); break;
       default: teardown(inp);
     }
@@ -267,6 +269,7 @@ export function onTake(id, { restartIt = true } = {}) {
   if (inp.type === 'scene') { inp.layers.forEach(l => l !== id && onTake(l, { restartIt })); return; }
   if (inp.type === 'vset') { if (inp.vs) inp.vs.layers.forEach(l => l.input && l.input !== id && onTake(l.input, { restartIt })); return; }
   aired.add(id);
+  if (inp.type === 'gt') { if (restartIt) titleIn(inp); return; }
   if (inp.type === 'photos') { if (inp.show.held) { inp.show.held = false; inp.show.play = true; changed(); } if (restartIt && inp.show.fromStart) photosGo(inp, 0); return; }
   if (!['video', 'list', 'audiofile'].includes(inp.type) || !inp.autoplay) return;
   const v = videoEl(inp);
