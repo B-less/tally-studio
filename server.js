@@ -376,6 +376,9 @@ function setEngine(e) { engine = e; const tell = () => toStudio({ t: 'engine', i
 // Web browser inputs need the desktop app, which opens the pages.
 let webPages = null;
 function setWebPages(f) { webPages = f; }
+// Updates of the desktop app (desktop/updates.js).
+let updates = null;
+function setUpdates(f) { updates = f; }
 const engineJob = (o, kbit, cbr) => ({ srcW: clampInt(o.srcW, 16, 4096, 1280), srcH: clampInt(o.srcH, 16, 4096, 720), w: clampInt(o.w, 16, 4096, 1280), h: clampInt(o.h, 16, 4096, 720), fps: clampInt(o.fps, 10, 60, 30), kbit, cbr });
 function outStatus(kind, state, msg = '', extra = {}) {
   const m = Object.assign({ t: 'out-status', kind, state, msg }, extra);
@@ -816,6 +819,10 @@ async function api(req, res, u, route) {
     let o; try { o = JSON.parse((await readBody(req, 8192)).toString('utf8')); } catch { return send(res, 400, 'Not JSON'); }
     return sendJson(res, await webPages(o));
   }
+  if (route === 'update' && req.method === 'POST') {
+    if (!ownPage(req)) return send(res, 403, 'Only the studio can do that');
+    return sendJson(res, updates ? await updates(q.get('do')) : { state: 'off' });
+  }
   if (route === 'netin') return netIn(req, res, q);
   if (route === 'netin-error') { const st = netins.get(String(q.get('id') || '')); return sendJson(res, { error: st ? st.err.trim().split('\n').slice(-2).join(' ') : '' }); }
   if (route === 'ptz' && req.method === 'POST') {
@@ -997,6 +1004,6 @@ function addresses() {
   };
 }
 module.exports = {
-  events, cfg, DIRS, cfgFile, addresses, shutdown, setEngine, setWebPages,
+  events, cfg, DIRS, cfgFile, addresses, shutdown, setEngine, setWebPages, setUpdates,
   busy: () => ({ stream: !!outs.stream, record: !!outs.record, multi: outs.mc ? outs.mc.size : 0 })
 };

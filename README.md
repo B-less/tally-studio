@@ -23,7 +23,13 @@ The studio runs on the PC. Phones and tablets control it over Wi-Fi with **Tally
 - Any other phone, tablet or computer: open the same address in a browser.
 
 ## Building on GitHub
-`.github/workflows/build.yml` builds the Tally Studio installer, the portable app and `TallyRemote.apk` on every push. Download them from the run's **Artifacts**; push a tag like `v1.0` to attach them to a GitHub Release. To build the APK here instead: `cd android` then `gradlew assembleRelease` (needs Java 17+ and the Android SDK).
+`.github/workflows/build.yml` builds the Tally Studio installer, the portable app and `TallyRemote.apk` on every push to `main`. To build the APK here instead: `cd android` then `gradlew assembleRelease` (needs Java 17+ and the Android SDK).
+
+### Updates
+
+The installed app updates itself. It looks for a new version when it starts and every four hours, downloads only what changed, and shows **Update ready: restart** in the bottom line of the studio. Press it, or close the app when you are done: it is installed then. It never checks or downloads while you stream or record, and never restarts by itself. **Help > Check for Updates** looks right away. The portable app only tells you there is a new version. Phones need no update: the controller comes from the studio.
+
+Setting it up, once: this repository is private, so updates are published in a public repository that holds only the finished apps, `B-less/tally-studio-updates` (named in `package.json`, `build.publish`; it needs at least one commit). Make a fine-grained token that can write **Contents** of that repository only, and add it here under Settings > Secrets and variables > Actions as `UPDATES_TOKEN`. From then on every push to `main` is published. Renew the token before it expires, or builds stop being published.
 
 **FFmpeg comes with the Windows app** (installer and portable), so there is nothing else to install. It does the streaming, MP4 recording and network inputs. The build copies FFmpeg 9.0.2 from this PC if it is the exact same file, and otherwise downloads it from GitHub and checks its checksum (`get-ffmpeg.js`). To use another FFmpeg, put its full path in `config.json` as `"ffmpeg"`. Running `node server.js` or the console .exe without `vendor/ffmpeg` uses the FFmpeg on PATH.
 

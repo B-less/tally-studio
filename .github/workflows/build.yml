@@ -1,5 +1,7 @@
 # Builds the Tally Studio Windows app (installer and portable .exe) and the Tally Remote Android app (.apk, the controller) on every push.
-# Download them from the run's "Artifacts". Push a tag like v1.0 to also attach them to a GitHub Release.
+# Every build of main is also published as an update: installed apps find it, download what changed and offer to restart.
+# That needs the public downloads repository named in package.json (build.publish) and the secret UPDATES_TOKEN, a token that
+# can write to that repository only. Without the secret, builds are only kept as the run's "Artifacts".
 name: Build apps
 
 on:
@@ -52,6 +54,10 @@ jobs:
       - name: Install build tools
         run: npm ci
       # get-ffmpeg.js runs first: it downloads the pinned FFmpeg, checks its checksum and packs it into the app
+      # each build gets a higher version than the last one, so installed apps can tell: 2.1.<number of this run>
+      - name: Set the version
+        shell: bash
+        run: npm version "$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')").${{ github.run_number }}" --no-git-tag-version --allow-same-version
       - name: Build the installer and portable app
         run: npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v7
@@ -60,6 +66,8 @@ jobs:
           path: |
             dist-app/TallyStudio-Setup-*.exe
             dist-app/TallyStudio-Portable-*.exe
+            dist-app/TallyStudio-Setup-*.exe.blockmap
+            dist-app/latest.yml
       - name: Attach to the release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
@@ -67,3 +75,32 @@ jobs:
           files: |
             dist-app/TallyStudio-Setup-*.exe
             dist-app/TallyStudio-Portable-*.exe
+
+  publish:
+    name: Publish the update
+    needs: [android, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: publish-update
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        if: env.GH_TOKEN != ''
+        with:
+          path: files
+          merge-multiple: true
+      # the release stays hidden until every file is there, so no app ever sees half an update
+      - name: Publish
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::notice::Updates are not switched on: the secret UPDATES_TOKEN is missing. The apps are in this run's artifacts."; exit 0; fi
+          REPO=$(node -p "const p = require('./package.json').build.publish[0]; p.owner + '/' + p.repo")
+          V=$(sed -n 's/^version: *//p' files/latest.yml)
+          test -n "$V" && test -f "files/TallyStudio-Setup-$V.exe" && test -f "files/TallyStudio-Setup-$V.exe.blockmap"
+          gh release view "v$V" --repo "$REPO" >/dev/null 2>&1 && { echo "v$V is already published"; exit 0; }
+          gh release create "v$V" --repo "$REPO" --draft --title "Tally Studio $V" --notes "Installed apps update by themselves. New here? Download TallyStudio-Setup-$V.exe for Windows and TallyRemote.apk for an Android phone."
+          gh release upload "v$V" --repo "$REPO" --clobber files/TallyStudio-* files/TallyRemote.apk files/latest.yml
+          gh release edit "v$V" --repo "$REPO" --draft=false --latest

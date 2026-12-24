@@ -7,6 +7,7 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const Engine = require('./engine.js');
 const WebPages = require('./webpages.js');
+const Updates = require('./updates.js');
 
 app.setAppUserModelId('app.tally.studio');
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
@@ -64,6 +65,28 @@ function isLocal(url) {
 const pages = new WebPages({ icon: path.join(__dirname, 'icon.ico'), blocked: url => { try { return isLocal(url) && new URL(url).pathname.startsWith('/studio'); } catch { return true; } } });
 if (server) server.setWebPages(o => (win ? pages.run(o, win.webContents) : { ok: false, error: 'The studio is closed.' }));
 
+/* ---------------- updates ---------------- */
+const updates = new Updates({
+  app, fs, path,
+  busy: () => { const b = server ? server.busy() : {}; return !!(b.record || b.stream || b.multi); },
+  show: s => { if (win && isLocal(win.webContents.getURL())) win.webContents.executeJavaScript(`window.TallyStudio && TallyStudio.showUpdate && TallyStudio.showUpdate(${JSON.stringify(s)})`).catch(() => { }); },
+  restart: install => tryClose(install)
+});
+if (server) server.setUpdates(async cmd => {
+  if (cmd === 'install') { setImmediate(() => updates.install()); return updates.state; }
+  if (cmd === 'page') { if (updates.page) shell.openExternal(updates.page); return updates.state; }
+  return updates.state;
+});
+async function checkUpdates() {
+  const s = await updates.check(true), v = `You have Tally Studio ${app.getVersion()}.`;
+  const say = (message, detail, buttons = ['OK']) => dialog.showMessageBox(win, { type: 'info', title: 'Updates', noLink: true, message, detail, buttons, defaultId: 0, cancelId: buttons.length - 1 });
+  if (s.state === 'off') return say('Updates are not set up in this version.', v);
+  if (s.state === 'ready') { if ((await say(`Tally Studio ${s.version} is ready to install.`, 'The app closes and opens again. If you choose Later, it is installed when you close the app.', ['Restart now', 'Later'])).response === 0) updates.install(); return; }
+  if (s.state === 'available') { if ((await say(`Tally Studio ${s.version} is available.`, 'The portable app can\'t update itself. Download the new one, or use the installer once to get updates by themselves.', ['Open the download page', 'Later'])).response === 0 && updates.page) shell.openExternal(updates.page); return; }
+  if (s.state === 'downloading') return say(`Downloading Tally Studio ${s.version}.`, 'You can keep working. The bottom line of the studio shows when it is ready.');
+  return say(s.note === 'latest' ? 'Tally Studio is up to date.' : 'No update was installed.', s.note === 'latest' ? v : s.note || v);
+}
+
 /* ---------------- windows ---------------- */
 const pageOptions = extra => Object.assign({
   backgroundColor: BG, icon: ICON,
@@ -104,7 +127,8 @@ function openWithEngine() {
 function prepare() {
   win.once('ready-to-show', () => { win.maximize(); win.show(); if (splash) { splash.destroy(); splash = null; } });
   win.on('close', onClose);
-  win.on('query-session-end', () => { quitting = true; }); // Windows is shutting down: the autosave has the setup
+  win.webContents.on('did-finish-load', () => setTimeout(() => updates.show(updates.state), 1500));
+  win.on('query-session-end', () => { quitting = true; updates.hold(); }); // Windows is shutting down: the autosave has the setup
   win.webContents.on('did-start-navigation', e => { if (e.isMainFrame && !e.isSameDocument) pages.closeAll(); }); // a reloaded studio opens them again
   win.on('closed', () => { win = null; pages.closeAll(); if (engine) engine.close(); if (output && !output.isDestroyed()) output.destroy(); });
 }
@@ -230,11 +254,14 @@ async function mayClose() {
 async function onClose(e) {
   if (quitting) return;
   e.preventDefault();
+  tryClose();
+}
+async function tryClose(then) {
   if (asking) { win.focus(); return; }
   asking = true;
-  try { await closeApp(); } finally { asking = false; }
+  try { await closeApp(then); } finally { asking = false; }
 }
-async function closeApp() {
+async function closeApp(then) {
   const b = server ? server.busy() : {};
   const doing = [b.record && 'recording', b.stream && 'streaming', b.multi && 'recording inputs (MultiCorder)'].filter(Boolean);
   if (doing.length) {
@@ -248,7 +275,7 @@ async function closeApp() {
   if (!(await mayClose())) return;
   quitting = true;
   try { if (server) await server.shutdown(); } catch { }
-  app.quit();
+  if (then) { if (engine) engine.close(); then(); } else app.quit();
 }
 
 /* ---------------- menu ---------------- */
@@ -400,6 +427,8 @@ function buildMenu() {
     },
     {
       label: '&Help', submenu: [
+        { label: 'Check for Updates…', click: checkUpdates },
+        { type: 'separator' },
         { label: 'Read Me', click: () => shell.openPath(path.join(app.getAppPath(), 'README.md')) },
         { label: 'About Tally Studio', click: about }
       ]
@@ -419,6 +448,7 @@ app.whenReady().then(() => {
   setupSession();
   Menu.setApplicationMenu(buildMenu());
   createWindow();
+  updates.start();
 });
 
 app.on('window-all-closed', () => app.quit());

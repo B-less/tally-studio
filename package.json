@@ -1,7 +1,7 @@
 {
   "name": "tally-studio",
   "productName": "Tally Studio",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Live production studio with switcher, overlays, titles, audio mixer, replay, streaming, recording, remote guests and a remote controller.",
   "author": "Tally Studio",
   "private": true,
@@ -77,6 +77,17 @@
     },
     "portable": {
       "artifactName": "TallyStudio-Portable-${version}.${ext}"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "B-less",
+        "repo": "tally-studio-updates",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }

@@ -65,8 +65,17 @@ buildUI({ addInput, removeInput, openClean, setResolution, openScopes });
 onAddInput(inp => addInput(inp, { activated: true }));
 onResolution(setResolution);
 bus.on('change', refreshUI);
+// the desktop app reports new versions here; it downloads them by itself
+function showUpdate(u) {
+  const b = $('#updBtn'), text = { downloading: `Downloading update${u.percent ? ` ${u.percent}%` : ''}`, ready: `Update ${u.version} ready: restart`, available: `Update ${u.version} available` }[u.state];
+  b.hidden = !text; if (!text) return;
+  if (b.textContent !== text) b.textContent = text;
+  b.disabled = u.state === 'downloading'; b.classList.toggle('on', u.state === 'ready');
+  b.title = u.state === 'ready' ? 'Closes and opens the app with the new version. Otherwise it is installed when you close the app.' : u.state === 'available' ? 'Opens the download page' : 'You can keep working';
+  b.onclick = () => fetch('/api/update?do=' + (u.state === 'ready' ? 'install' : 'page'), { method: 'POST' });
+}
 window.TallyStudio = {
-  programStream, exec, S, askBeforeClose,
+  programStream, exec, S, askBeforeClose, showUpdate,
   // video for an output window: 'pgm', 'multi' or 'vertical'
   outputStream(view) {
     if (view === 'multi') return multiviewStream();

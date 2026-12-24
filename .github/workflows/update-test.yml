@@ -1,0 +1,32 @@
+# Tests the updater on real Windows: installs one version, offers it a newer one from a local web server, and checks that the
+# app downloads it, waits while a recording runs, restarts into it, and keeps the user's data. Runs when the updater changes.
+name: Test updates
+
+on:
+  push:
+    paths: ['desktop/updates.js', 'desktop/main.js', '.github/workflows/update-test.yml', '.github/update-test.js']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - name: Build two versions
+        shell: bash
+        run: |
+          for v in 9.0.1 9.0.2; do
+            npm version $v --no-git-tag-version
+            npx electron-builder --win nsis --publish never -c.directories.output=out-$v
+          done
+      - name: Install the first and update it
+        run: node .github/update-test.js

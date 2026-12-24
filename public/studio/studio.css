@@ -525,3 +525,5 @@ dialog.xwide{width:min(1060px,calc(100vw - 24px))}
 .picrow label.lbtn{position:relative;overflow:hidden;cursor:pointer}.picrow label.lbtn input{position:absolute;inset:0;opacity:0;cursor:pointer}.picrow label.lbtn:focus-within{outline:2px solid var(--pvw);outline-offset:1px}
 /* an overlay that is off but has an input loaded */
 #ovq .k{position:relative}#ovq .k.has::after{content:"";position:absolute;right:3px;top:3px;width:4px;height:4px;border-radius:50%;background:var(--silk)}
+/* a new version of the app */
+.updbtn{margin:0 auto 0 16px;border:0;background:none;color:var(--silk);font:600 12px/1 var(--sans);padding:3px 8px}.updbtn.on{background:var(--pvw);color:#1A0E00;cursor:pointer}.updbtn:not(:disabled){cursor:pointer}.updbtn[hidden]{display:none}
