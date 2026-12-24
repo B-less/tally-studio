@@ -135,8 +135,11 @@ body{overflow:hidden}
 .thumb:has(.tmeter) .prog{right:7px} .thumb:has(.tmeter) .ptime{right:11px}
 .ctag i{display:block;width:11px;height:11px;margin:auto;border-radius:50%;border:1.5px solid rgba(255,255,255,.55);background:var(--t)}
 .tagged .ctag i{border-color:rgba(0,0,0,.45)}
-.tagged .chead{box-shadow:inset 0 -3px 0 var(--t)}
-.tagged.folded .chead{box-shadow:inset 3px 0 0 var(--t)}
+/* a colour label fills the header. In Preview and Program the orange and green win, and the label stays as a line */
+.card.tagged:not(.pvw,.pgm) .chead{background:var(--t)}
+.card.tagged:not(.pvw,.pgm) :is(.chead,.cname,.num,.chead .cg){color:#101010}
+.card.tagged:is(.pvw,.pgm) .chead{box-shadow:inset 0 -3px 0 var(--t)}
+.card.tagged.folded:is(.pvw,.pgm) .chead{box-shadow:inset 3px 0 0 var(--t)}
 .tagbar{display:flex;gap:2px}
 .tagbar button,#tagpop button:not(.none){width:23px;height:21px;border:0;background:var(--t);cursor:pointer;padding:0}
 .tagbar button:disabled{opacity:.35;cursor:default}
