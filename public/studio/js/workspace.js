@@ -21,11 +21,12 @@ export function setWs(change) { all[name] = { ...all[name], ...change }; keep();
 export function useWs(n) {
   if (!WS[n]) return;
   if (n === 'custom' && !all.custom) all.custom = { ...ws(), windows: false }; // starts from what is on the screen now
-  name = n; keep(); show();
+  name = n; keep(); show(true);
   if (ws().windows) hooks.windows();
 }
-export function resetWs() { delete all[name]; keep(); show(); toast(`${WS[name][0]} workspace is back to how it started.`); }
-function show() {
+export function resetWs() { delete all[name]; keep(); show(true); toast(`${WS[name][0]} workspace is back to how it started.`); }
+// fresh: a workspace was just chosen. Only then does it pick which kind of input to show; resizing must not undo the operator's own choice.
+function show(fresh) {
   const w = ws(), app = $('.app'), mx = $('#mixer');
   $('#wsSel').value = name;
   app.classList.toggle('dense', w.dense); app.classList.toggle('keepbin', w.keepbin); app.classList.toggle('audiows', w.wide);
@@ -33,7 +34,7 @@ function show() {
   mx.style.setProperty('--mixw', w.mixw ? w.mixw + 'px' : 'auto'); mx.style.setProperty('--mixmax', w.wide || w.mixw ? '70vw' : '40vw');
   mx.classList.toggle('narrow', w.narrow); mx.classList.toggle('hidden', !w.mix && !popped());
   for (const [id, on] of [['#mixBtn', w.mix], ['#denseBtn', w.dense]]) $(id).setAttribute('aria-pressed', on);
-  hooks.kind(w.kind); hooks.drawer(w.drawer); hooks.fit(); changed();
+  if (fresh) hooks.kind(w.kind); hooks.drawer(w.drawer); hooks.fit(); changed();
 }
 export function setupWorkspace(h) {
   hooks = h;
@@ -45,7 +46,7 @@ export function setupWorkspace(h) {
   $('#tileSize').addEventListener('input', e => setWs({ tile: +e.target.value }));
   grip($('#splitGrip'), (e, at) => { const top = $('.monitors').getBoundingClientRect().top; at.d ??= e.clientY - top - $('#pgm').offsetHeight; setWs({ split: clamp((e.clientY - top - at.d) / innerHeight, 0.15, 0.62) }); }, () => setWs({ split: 0 }));
   grip($('#mixGrip'), e => setWs({ mixw: Math.round(clamp(innerWidth - e.clientX, 190, innerWidth * 0.7)), mix: true }), () => setWs({ mixw: 0 }));
-  show();
+  show(true);
 }
 function grip(el, move, reset) {
   el.addEventListener('pointerdown', e => {
