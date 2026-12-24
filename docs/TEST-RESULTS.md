@@ -9,7 +9,7 @@ Tests ran in the desktop app with the C++ engine, from the project files unless 
 | Files from that test | Recording and received stream: 725 pictures each, 1920 x 1080, H.264 with AAC sound |
 | Pictures repeated in that test | 89 of 726, including the first seconds after the start |
 | 52 interface checks | Passed: switching, 14 transitions, T-bar, 8 overlays, black, keys, search, categories, undo, workspaces, Control Lock. After the last layout change a repeat gave 51 passes and a failed category check; that check then passed on a new project in the desktop app |
-| Packaged app: 26 cuts and transitions in 14 s while recording and streaming at 1080p30, two runs | None wrong. Files have picture and sound. Lowest 24 and 28 pictures a second on screen, with a second studio open in a browser at the time |
+| Final packaged app: 26 cuts and transitions in 14 s while recording and streaming at 1080p30 | None wrong. Never below 28 pictures a second on screen. Recording and stream: 552 pictures each, with sound. 88 repeated and 23 skipped, including the start |
 | 17 windows at 1024 x 640, 1280 x 673, 1366 x 768 and 1920 x 1080 | All open and fit |
 | Shortcuts | Clash warning, export, import and key sets work; the user's own shortcuts stay |
 | HTTP API while on air | Works |
@@ -35,7 +35,7 @@ One run of 24 seconds at 1080p30, with nothing else of Tally open. Other program
 | Steady picture | 0 to 6 |
 | A transition and an overlay change every second | 4 to 32 |
 
-Over the whole run, 100 of 712 pictures were repeated and 22 skipped, including the start. So movement is slightly uneven during busy switching on this computer. With a second studio open in a browser it was clearly worse: 151 to 277 repeated.
+Over the whole run, 100 of 712 pictures were repeated and 22 skipped, including the start. So movement is slightly uneven during busy switching on this computer. When the computer was also doing other heavy work (a second studio in a browser, or building the installer) it was clearly worse: 151 to 277 repeated in runs of 14 to 20 seconds, and as low as 24 pictures a second on screen.
 
 ## Suggested work for a computer like this
 - 1080p30 with recording and one stream.
