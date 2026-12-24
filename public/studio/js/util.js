@@ -1,5 +1,6 @@
-export const $ = (s, r = document) => r.querySelector(s);
-export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+export const extraDocs = new Set(); // windows that hold a part of the studio, such as the mixer
+export const $ = (s, r) => { if (r) return r.querySelector(s); let e = document.querySelector(s); if (!e) for (const d of extraDocs) if ((e = d.querySelector(s))) break; return e; };
+export const $$ = (s, r) => (r ? [...r.querySelectorAll(s)] : [document, ...extraDocs].flatMap(d => [...d.querySelectorAll(s)]));
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const pad = n => String(n).padStart(2, '0');
 export const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };

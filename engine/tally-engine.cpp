@@ -6,6 +6,7 @@
 //
 //   tally-engine                       run for the app: messages on stdin and stdout, see below
 //   tally-engine --probe               print what this computer can do, as JSON
+//   tally-engine --gauges              print graphics chip and disk load as a line of JSON every two seconds, until stdin closes
 //   tally-engine --selftest 3840x2160 30 5 25000 out.mkv    encode a test picture: size fps seconds kbit file
 //
 // Every message is  u32 length, u8 type, payload  (little endian; length counts the type byte).
@@ -20,6 +21,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <timeapi.h>
+#include <pdh.h>
+#include <pdhmsg.h>
 #include <d3d11_4.h>
 #include <dxgi1_4.h>
 #include <mfapi.h>
@@ -44,6 +47,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#pragma comment(lib, "pdh.lib")
 #pragma comment(lib, "d3d11")
 #pragma comment(lib, "dxgi")
 #pragma comment(lib, "mfplat")
@@ -446,7 +450,36 @@ static int serve() {
   }
   enc.clear(); return 0;
 }
+// Load readings from Windows' own performance counters. A reading that this computer doesn't give is null.
+static bool readAll(PDH_HCOUNTER h, std::vector<BYTE> &mem, PDH_FMT_COUNTERVALUE_ITEM_W *&items, DWORD &n) {
+  DWORD size = 0; n = 0; if (!h || PdhGetFormattedCounterArrayW(h, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, &size, &n, nullptr) != (PDH_STATUS)PDH_MORE_DATA) return false;
+  mem.resize(size); items = (PDH_FMT_COUNTERVALUE_ITEM_W *)mem.data();
+  return PdhGetFormattedCounterArrayW(h, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, &size, &n, items) == ERROR_SUCCESS;
+}
+static int gauges() {
+  SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
+  PDH_HQUERY q; if (PdhOpenQueryW(nullptr, 0, &q) != ERROR_SUCCESS) return 1;
+  auto add = [&](const wchar_t *p) { PDH_HCOUNTER h = nullptr; return PdhAddEnglishCounterW(q, p, 0, &h) == ERROR_SUCCESS ? h : (PDH_HCOUNTER) nullptr; };
+  PDH_HCOUNTER use = add(L"\\GPU Engine(*)\\Utilization Percentage"), ded = add(L"\\GPU Adapter Memory(*)\\Dedicated Usage"), sha = add(L"\\GPU Adapter Memory(*)\\Shared Usage"), disk = add(L"\\PhysicalDisk(_Total)\\Disk Write Bytes/sec");
+  HANDLE in = GetStdHandle(STD_INPUT_HANDLE); std::vector<BYTE> mem; PDH_FMT_COUNTERVALUE_ITEM_W *it = nullptr; DWORD n = 0;
+  PdhCollectQueryData(q);
+  for (;;) {
+    for (int k = 0; k < 10; k++) { DWORD a; if (!PeekNamedPipe(in, nullptr, 0, nullptr, &a, nullptr)) return 0; Sleep(200); } // the app closed
+    PdhCollectQueryData(q); std::string o = "{";
+    auto put = [&](const char *k, bool ok, double v) { char b[64]; if (ok) snprintf(b, sizeof b, "%s\"%s\":%.1f", o.size() > 1 ? "," : "", k, v); else snprintf(b, sizeof b, "%s\"%s\":null", o.size() > 1 ? "," : "", k); o += b; };
+    // like Task Manager: add up every program on each part of the chip (3D, video encode...), then take the busiest part
+    std::map<std::wstring, double> part; bool ok = readAll(use, mem, it, n);
+    if (ok) for (DWORD i = 0; i < n; i++) { const wchar_t *e = wcsstr(it[i].szName, L"_luid_"); part[e ? e : it[i].szName] += it[i].FmtValue.doubleValue; }
+    double top = 0; for (auto &p : part) top = std::max(top, p.second); put("use", ok, std::min(100.0, std::round(top)));
+    double bytes = 0; bool m1 = readAll(ded, mem, it, n); if (m1) for (DWORD i = 0; i < n; i++) bytes += it[i].FmtValue.doubleValue;
+    bool m2 = readAll(sha, mem, it, n); if (m2) for (DWORD i = 0; i < n; i++) bytes += it[i].FmtValue.doubleValue; put("mem", m1 || m2, bytes / 1e9);
+    PDH_FMT_COUNTERVALUE d{}; bool dk = disk && PdhGetFormattedCounterValue(disk, PDH_FMT_DOUBLE, nullptr, &d) == ERROR_SUCCESS; put("disk", dk, d.doubleValue / 1e6);
+    puts((o + "}").c_str()); fflush(stdout);
+  }
+}
+
 int main(int c, char **v) {
+  if (c > 1 && !strcmp(v[1], "--gauges")) return gauges();
   timeBeginPeriod(1); SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
   CoInitializeEx(nullptr, COINIT_MULTITHREADED); if (FAILED(MFStartup(MF_VERSION))) { fprintf(stderr, "Media Foundation is missing\n"); return 1; }
   int r = 1;

@@ -1,0 +1,46 @@
+// Tally's own icons: 16 x 16 line drawings, drawn with the colour of the text around them.
+const P = {
+  camera: '<rect x="1.5" y="4" width="9" height="8" rx="1"/><path d="M10.5 7.2 14.5 5v6l-4-2.2"/>',
+  screen: '<rect x="1.5" y="2.5" width="13" height="9"/><path d="M5 14h6M8 11.5V14"/>',
+  web: '<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2.4 2 2.4 10 0 12M8 2c-2.4 2-2.4 10 0 12"/>',
+  video: '<rect x="1.5" y="3" width="13" height="10"/><path d="M4.5 3v10M11.5 3v10M1.5 6.3h3M1.5 9.7h3M11.5 6.3h3M11.5 9.7h3"/>',
+  list: '<path d="M6.5 4h8M6.5 8h8M6.5 12h8"/><path d="m1.5 2.4 3 1.6-3 1.6zM1.8 8h2.4M1.8 12h2.4"/>',
+  image: '<rect x="1.5" y="3" width="13" height="10"/><path d="m2 11.5 3.5-4 3 3 2-2 3.5 3"/><circle cx="10.6" cy="5.8" r="1"/>',
+  photos: '<path d="M4 2.5h10.5v8"/><rect x="1.5" y="5" width="10.5" height="8.5"/><path d="m2 12 3-3 2.5 2 1.5-1.5 2.5 2.5"/>',
+  title: '<path d="M3 5V3h10v2M8 3v10M6 13h4"/>',
+  scene: '<rect x="1.5" y="2.5" width="13" height="11"/><rect x="8.5" y="8" width="4" height="3.5"/><path d="M3.5 5h5"/>',
+  vset: '<path d="M1.5 3 5 5v6l-3.5 2zM14.5 3 11 5v6l3.5 2zM5 5h6M5 11h6"/>',
+  color: '<path d="M8 2s4.5 4.8 4.5 7.8A4.4 4.4 0 0 1 8 14a4.4 4.4 0 0 1-4.5-4.2C3.5 6.8 8 2 8 2z"/>',
+  bars: '<rect x="1.5" y="3" width="13" height="10"/><path d="M4.75 3v10M8 3v10M11.25 3v10"/>',
+  clock: '<circle cx="8" cy="8" r="6"/><path d="M8 4.500V8l2.5 1.5"/>',
+  audio: '<rect x="6" y="1.5" width="4" height="8" rx="2"/><path d="M3.5 7.500a4.5 4.5 0 0 0 9 0M8 12v2.5"/>',
+  audiofile: '<path d="M6 12V3.500l7-1.500v8.5"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="11.5" cy="10.5" r="1.6"/>',
+  netstream: '<circle cx="8" cy="8" r="1.3"/><path d="M5 11a4.3 4.3 0 0 1 0-6M11 5a4.3 4.3 0 0 1 0 6M2.8 13a7.3 7.3 0 0 1 0-10M13.2 3a7.3 7.3 0 0 1 0 10"/>',
+  guest: '<circle cx="8" cy="5" r="2.7"/><path d="M2.5 14c.6-3.3 2.7-4.8 5.5-4.800s4.9 1.5 5.5 4.8"/>',
+  replay: '<path d="M3 8a5 5 0 1 0 1.8-3.900M5 1.500v3h3"/><path d="m7 6 3 2-3 2z"/>',
+  delay: '<path d="M4 2h8M4 14h8M5 2c0 4 6 4.5 6 12M11 2c0 4-6 4.5-6 12"/>',
+  black: '<rect x="2" y="3" width="12" height="10" fill="currentColor"/>',
+  gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.500v2.300M8 12.200v2.300M1.5 8h2.300M12.2 8h2.300M3.4 3.4 5 5M11 11l1.6 1.600M12.6 3.4 11 5M5 11l-1.6 1.6"/>',
+  plus: '<path d="M8 2.500v11M2.5 8h11"/>', dots: '<path d="M3 8h.01M8 8h.01M13 8h.01" stroke-width="2.4" stroke-linecap="round"/>',
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 4 4"/>',
+  file: '<path d="M3.5 1.500h6l3 3v10h-9zM9.5 1.500v3h3"/>', open: '<path d="M1.5 13V3h4.500l1.5 2h6v2.500M1.5 13l2.3-5.500H15L12.8 13z"/>',
+  save: '<path d="M2 2h9.500L14 4.500V14H2zM5 2v4h5V2M4.5 14V9.500h7V14"/>',
+  undo: '<path d="M5.5 3 2 6.5 5.5 10M2 6.500h7.500a4 4 0 0 1 0 8H7"/>', redo: '<path d="M10.5 3 14 6.5 10.5 10M14 6.500H6.500a4 4 0 0 0 0 8H9"/>',
+  full: '<path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/>', grid: '<rect x="1.5" y="2.5" width="13" height="11"/><path d="M8 2.500v6M1.5 8.500h13M5.8 8.500v5M10.2 8.500v5"/>',
+  lock: '<rect x="3" y="7" width="10" height="7"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/>', unlock: '<rect x="3" y="7" width="10" height="7"/><path d="M5 7V5a3 3 0 0 1 5.8-1"/>',
+  help: '<path d="M5.5 5.700A2.5 2.5 0 1 1 8.8 8c-.6.3-.8.7-.8 1.600M8 12.600v.01" stroke-linecap="round" stroke-width="1.7"/>',
+  link: '<path d="M6.5 9.5 9.5 6.500M7 4.5 9 2.600a3 3 0 0 1 4.3 4.300L11.5 9M9 11.500l-2 1.900a3 3 0 0 1-4.3-4.300L4.5 7"/>',
+  bolt: '<path d="M9 1.5 3.5 9H8l-1 5.500L12.5 7H8z"/>', pen: '<path d="m2 14 .8-3.500L11 2.300l2.7 2.700L5.5 13.200z"/>',
+  guides: '<rect x="1.5" y="2.5" width="13" height="11"/><rect x="4" y="4.7" width="8" height="6.6" stroke-dasharray="1.6 1.3"/>',
+  scope: '<rect x="1.5" y="2.5" width="13" height="11"/><path d="M3 10c1.5 0 1.5-5 3-5s1.5 6 3 6 1.5-4 4-4"/>',
+  panel: '<rect x="1.5" y="2.5" width="13" height="11"/><path d="M9.5 2.500v11"/>', popout: '<path d="M7 3H2.500v10.500H13V9M9.5 2H14v4.500M14 2 7.5 8.5"/>',
+  sliders: '<path d="M4 2v12M8 2v12M12 2v12"/><path d="M2.3 10h3.400M6.3 5h3.400M10.3 8.500h3.4" stroke-width="2.4"/>',
+  bank: '<rect x="1.5" y="3" width="5.5" height="4"/><rect x="9" y="3" width="5.5" height="4"/><rect x="1.5" y="9" width="5.5" height="4"/><rect x="9" y="9" width="5.5" height="4"/>',
+  play: '<path d="M4 2.500v11l9-5.500z" fill="currentColor"/>', pause: '<path d="M5 3v10M11 3v10" stroke-width="2.6"/>',
+  restart: '<path d="M4 3v10" stroke-width="2"/><path d="M13 3v10L6 8z" fill="currentColor"/>', loop: '<path d="M11 1.5 13.5 4 11 6.500M13.5 4H4.500A2.5 2.5 0 0 0 2 6.500V8M5 14.5 2.5 12 5 9.500M2.5 12h9A2.5 2.5 0 0 0 14 9.500V8"/>',
+  prev: '<path d="M10.5 3 5 8l5.5 5"/>', next: '<path d="M5.5 3 11 8l-5.5 5"/>'
+};
+P.gt = P.title;
+export const icon = (name, size = 16) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">${P[name] || P.black}</svg>`;
+// <i data-icon="name"> in the page becomes that icon
+export const fillIcons = (root = document) => root.querySelectorAll('i[data-icon]').forEach(e => { e.outerHTML = icon(e.dataset.icon, +e.dataset.size || 16); });

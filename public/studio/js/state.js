@@ -29,6 +29,8 @@ export function sceneRects(inp) {
   return inp.layers.map((_, k) => inp.rects[k] || [0.25, 0.25, 0.5, 0.5, 1]);
 }
 export const BANK = 8;
+// categories to sort inputs into; the operator can rename, recolour, reorder, add and remove them
+export const CATS = [['sky', 'Blue', '#4AA8FF'], ['violet', 'Violet', '#9B7BFF'], ['pink', 'Pink', '#F277C6'], ['teal', 'Teal', '#2CC9C0'], ['sand', 'Sand', '#D9C39A'], ['slate', 'Grey', '#9FB0C0']].map(([id, name, color]) => ({ id, name, color }));
 
 export const S = {
   W: 1280, H: 720, fps: 30,
@@ -49,7 +51,7 @@ export const S = {
   rec: { state: 'off', msg: '', t0: 0, mode: 'server', video: 'pgm', audio: 'M',
     opts: { name: 'tally', mbps: 0, abit: 192, split: 0, wav: false, second: { on: false, video: 'vertical', audio: 'M', mbps: 0 } } },
   mc: { inputs: [], withRecord: false, state: 'off', t0: 0, msg: '' },
-  scripts: [], shortcuts: [], midiOn: false,
+  scripts: [], shortcuts: [], midiOn: false, cats: CATS.map(c => ({ ...c })),
   stream: { state: 'off', msg: '', t0: 0, stats: null },
   clients: { remote: 0, guest: 0, tally: 0, output: 0 },
   project: 'autosave',

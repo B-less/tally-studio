@@ -20,7 +20,7 @@ export function resetProgramStream() { pgmStream = null; }
 /* ---------- the C++ video engine (desktop app only) ----------
    Program is drawn in the hidden output window that opened the studio (see setup in render.js); the engine takes it from
    there on the graphics chip. The studio itself only sends the sound. Vertical video still uses the browser's encoder. */
-export const ENG = { info: null, bad: '', users: 0, save: 0, calm: 0, real: 0, poor: 0, told: false };
+export const ENG = { info: null, bad: '', users: 0, save: 0, calm: 0, real: 0, poor: 0, told: false, lost: 0, at: 0 };
 const ENG_KEY = 'tally-engine';
 export const engineWanted = () => localStorage.getItem(ENG_KEY) !== 'off';
 export function setEngineWanted(on) { localStorage.setItem(ENG_KEY, on ? 'on' : 'off'); if (on) ENG.bad = ''; }
@@ -34,6 +34,7 @@ const seen = new Map();
 export function engineStats(m) {
   const p = seen.get(m.id); seen.set(m.id, m); if (!p || m.encoded <= p.encoded) return;
   const rep = (m.repeated - p.repeated + m.dropped - p.dropped) / S.fps;
+  ENG.lost += m.repeated - p.repeated + m.dropped - p.dropped; ENG.at = Date.now();
   ENG.real = Math.max(0, m.encoded - p.encoded - (m.repeated - p.repeated)); // different pictures in the last second
   ENG.poor = ENG.save === 3 && ENG.real < S.fps * 0.8 ? ENG.poor + 1 : 0;
   if (ENG.poor === 8 && !ENG.told) {
@@ -44,12 +45,17 @@ export function engineStats(m) {
   else if (rep < 0.04 && ENG.save && ++ENG.calm > 60) { ENG.save--; ENG.calm = 0; }
 }
 // is it this frame's turn? what: 'mon' (preview and program monitors) or 'tile'
-export const onScreen = (what, frame) => { const n = ENG.users ? ENG.save : 0; return frame % (what === 'mon' ? [1, 2, 3, 4][n] : [2, 4, 8, 15][n]) === 0; };
+// The operator chooses how much of the computer the pictures on this screen may take. Outputs are never affected.
+export const MODES = { high: ['High quality', [1, 2, 3, 4], [1, 4, 8, 15]], balanced: ['Balanced', [1, 2, 3, 4], [2, 4, 8, 15]], performance: ['Performance', [2, 3, 4, 4], [8, 10, 15, 15]] };
+let mode = localStorage.getItem('tally-screen-mode'); if (!MODES[mode]) mode = 'balanced';
+export const screenMode = () => mode;
+export function setScreenMode(m) { if (MODES[m]) { mode = m; localStorage.setItem('tally-screen-mode', m); } }
+export const onScreen = (what, frame) => { const n = ENG.users ? ENG.save : 0; return frame % MODES[mode][what === 'mon' ? 1 : 2][n] === 0; };
 // stands in for a MediaRecorder: sends the sound on channel ch until it is stopped
 function engineRecorder(ch, audio) {
   ENG.users++;
   const off = pcmTap(audio, (at, buf) => { const u = new Uint8Array(buf.byteLength + 9); u[0] = ch; new DataView(u.buffer).setFloat64(1, at, true); u.set(new Uint8Array(buf), 9); if (link) link.sendBinary(u); });
-  return { state: 'recording', onstop: null, stop() { if (this.state === 'inactive') return; this.state = 'inactive'; if (--ENG.users === 0) { Object.assign(ENG, { save: 0, calm: 0, real: 0, poor: 0, told: false }); seen.clear(); } off(); if (this.onstop) this.onstop(); } };
+  return { state: 'recording', onstop: null, stop() { if (this.state === 'inactive') return; this.state = 'inactive'; if (--ENG.users === 0) { Object.assign(ENG, { save: 0, calm: 0, real: 0, poor: 0, told: false, lost: 0, at: 0 }); seen.clear(); } off(); if (this.onstop) this.onstop(); } };
 }
 // the engine broke: carry on with the browser's encoder
 export function engineFailed(m) {

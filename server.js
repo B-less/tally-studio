@@ -260,8 +260,24 @@ async function sysLoad() {
   const p = cpuLast; cpuLast = { idle, total };
   const cpu = p && total > p.total ? Math.round(100 * (1 - (idle - p.idle) / (total - p.total))) : 0;
   let free = null;
-  try { const f = await fsp.statfs(DIRS.rec); free = Math.round(f.bavail * f.bsize / 1e9); } catch { }
-  return { cpu, free };
+  try { const f = await fsp.statfs(DIRS.rec); free = Math.round(f.bavail * f.bsize / 1e8) / 10; } catch { }
+  const total2 = os.totalmem(), gauges = gaugeRead();
+  return { cpu, free, ram: { used: (total2 - os.freemem()) / 1e9, total: total2 / 1e9 }, cpuName: (os.cpus()[0] || {}).model || '', gpu: gauges };
+}
+/* Graphics chip and disk readings come from "tally-engine --gauges", which prints one line of JSON every two seconds.
+   It runs only while a studio asks for them; without it these readings are left out. */
+let gauge = null, gaugeAsked = 0, gaugeFails = 0;
+const GAUGE_EXE = [process.resourcesPath && path.join(process.resourcesPath, 'engine', 'tally-engine.exe'), path.join(__dirname, 'vendor', 'engine', 'tally-engine.exe')].find(f => f && fs.existsSync(f));
+function gaugeRead() {
+  gaugeAsked = Date.now();
+  if (!gauge && GAUGE_EXE && process.platform === 'win32' && gaugeFails < 3) {
+    const g = gauge = { proc: spawn(GAUGE_EXE, ['--gauges'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }), last: null, at: 0, buf: '' };
+    g.proc.stdout.on('data', d => { g.buf += d; const l = g.buf.split('\n'); g.buf = l.pop(); for (const x of l) try { g.last = JSON.parse(x); g.at = Date.now(); gaugeFails = 0; } catch { } });
+    const stop = () => { clearInterval(g.watch); if (gauge === g) { gauge = null; if (!g.at) gaugeFails++; } };
+    g.proc.stdin.on('error', () => { }); g.proc.on('error', stop); g.proc.on('exit', stop);
+    g.watch = setInterval(() => { if (Date.now() - gaugeAsked > 15000) g.proc.stdin.end(); }, 5000); g.watch.unref();
+  }
+  return gauge && gauge.last && Date.now() - gauge.at < 8000 ? gauge.last : null;
 }
 function info() {
   return {

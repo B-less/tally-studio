@@ -2,11 +2,12 @@
 import { S, tally, inputNum } from './state.js';
 import { R, renderThumb } from './render.js';
 import { mk, pad } from './util.js';
+import { A } from './audio.js';
 
 export const MV = { on: false, cv: null, x: null, thumbs: new Map(), last: 0 };
-const COND = '"Barlow Condensed","Arial Narrow",sans-serif', MONO = '"Share Tech Mono",ui-monospace,monospace';
+const COND = '"Segoe UI",Tahoma,sans-serif', MONO = COND;
 
-const PVW = '#FF8C00', PGM = '#0A8A0A'; // same tally colours as the studio window
+const PVW = '#F2A11F', PGM = '#D9252A'; // same tally colours as the studio window
 
 export function multiviewStream() {
   MV.on = true;
@@ -21,6 +22,11 @@ function label(c, text, x, y, w, h, bg) {
   c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); c.fillText(text, x + 6, y + h / 2 + 1); c.restore();
   c.textBaseline = 'alphabetic';
 }
+// an upright level meter; lv is 0 to 1
+function meter(c, lv, x, y, w, h) {
+  c.fillStyle = '#0B0E12'; c.fillRect(x, y, w, h);
+  for (const [a, b, col] of [[0, .7, '#279A4B'], [.7, .88, '#FFD34D'], [.88, 1, '#F0484C']]) { const top = Math.min(lv, b); if (top > a) { c.fillStyle = col; c.fillRect(x, y + h * (1 - top), w, h * (top - a)); } }
+}
 export function renderMultiview(t) {
   if (!MV.on || !MV.cv) return;
   const c = MV.x, W = 1280, H = 720, tl = tally();
@@ -31,8 +37,9 @@ export function renderMultiview(t) {
   c.strokeStyle = PVW; c.strokeRect(8, py, pw, ph);
   c.strokeStyle = PGM; c.strokeRect(W - 8 - pw, py, pw, ph);
   const pg = S.inputs.find(i => i.id === S.pgm), pv = S.inputs.find(i => i.id === S.pvw);
-  label(c, 'PREVIEW  ' + (pv ? pv.name : ''), 8, py + ph - 24, pw, 24, 'rgba(190,95,0,.95)');
-  label(c, 'PROGRAM  ' + (pg ? pg.name : ''), W - 8 - pw, py + ph - 24, pw, 24, 'rgba(0,100,0,.95)');
+  label(c, 'PREVIEW  ' + (pv ? pv.name : ''), 8, py + ph - 24, pw, 24, 'rgba(150,92,0,.95)');
+  label(c, 'PROGRAM  ' + (pg ? pg.name : ''), W - 8 - pw, py + ph - 24, pw, 24, 'rgba(170,20,24,.95)');
+  meter(c, A.masterLv[0], W - 30, py + 8, 8, ph - 40); meter(c, A.masterLv[1], W - 20, py + 8, 8, ph - 40);
   // status line
   const d = new Date(), y0 = py + ph + 8;
   c.fillStyle = '#E6EAED'; c.font = `400 22px ${MONO}`; c.textBaseline = 'middle';
@@ -43,7 +50,7 @@ export function renderMultiview(t) {
   if (S.stream.state === 'live') badge('LIVE', '#B0150F');
   if (S.mc.state === 'live') badge('MULTICORDER', '#7a2a20');
   if (S.ftb.on) badge('FADE TO BLACK', '#333');
-  S.ovl.forEach((o, i) => { if (o.onAir) badge('OVL ' + (i + 1), '#8a5a00'); });
+  S.ovl.forEach((o, i) => { if (o.onAir) badge('OVL ' + (i + 1), '#A3140E'); });
   c.textBaseline = 'alphabetic';
   // inputs grid
   const list = S.inputs, n = list.length;
@@ -61,8 +68,9 @@ export function renderMultiview(t) {
     if (R.frame % 3 === k % 3) renderThumb(tc._x, inp, t);
     c.drawImage(tc, x, y, cww, chh);
     const onP = tl.pgm.has(inp.id), onV = tl.pvw.has(inp.id);
+    const ch = A.ch.get(inp.id); if (ch) meter(c, ch.lv, x + cww - 7, y + 3, 5, chh - 6);
     c.lineWidth = 3; c.strokeStyle = onP ? PGM : onV ? PVW : '#2a2e33'; c.strokeRect(x, y, cww, chh);
-    label(c, `${inputNum(inp.id)}  ${inp.name}`, x, y + chh, cww, 18, onP ? '#006400' : onV ? '#A85500' : '#1a1d20');
+    label(c, `${inputNum(inp.id)}  ${inp.name}`, x, y + chh, cww, 18, onP ? '#B01A1E' : onV ? '#8A5800' : '#1a1d20');
   });
   if (R.frame % 120 === 0) for (const id of MV.thumbs.keys()) if (!S.inputs.some(i => i.id === id)) MV.thumbs.delete(id);
 }

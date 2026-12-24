@@ -1,12 +1,12 @@
 // Save, load and autosave projects (inputs, overlays, transitions, settings).
-import { S, newInput } from './state.js';
+import { S, newInput, CATS } from './state.js';
 import { activate, teardown } from './media.js';
 import { ensureBusValid } from './switcher.js';
 import { bus, changed, toast } from './util.js';
 import { cdLeft } from './render.js';
 import { forgetClips } from './replay.js';
 
-const KEEP = ['id', 'name', 'type', 'tag', 'folded', 'color', 'src', 'srcName', 'url', 'webSize', 'webZoom', 'ptz', 'go', 'triggers', 'loop', 'autoplay', 'restart', 'stopOff', 'device', 'micDevice', 'withMic', 'camRes', 'camFps', 'show', 'delay',
+export const KEEP = ['id', 'name', 'type', 'tag', 'folded', 'color', 'src', 'srcName', 'url', 'webSize', 'webZoom', 'ptz', 'go', 'triggers', 'loop', 'autoplay', 'restart', 'stopOff', 'device', 'micDevice', 'withMic', 'camRes', 'camFps', 'show', 'delay',
   'layout', 'layers', 'rects', 'vs', 'gt', 'bg', 'list', 'zoom', 'panX', 'panY', 'rot', 'flipH', 'flipV', 'cc', 'crop', 'chroma', 'audio', 'title'];
 let resolutionHook = () => { };
 export function onResolution(f) { resolutionHook = f; }
@@ -20,7 +20,7 @@ export function serialize() {
       ovl: S.ovl.map(o => ({ input: o.input, layout: o.layout, pos: o.pos, x: o.x, y: o.y, size: o.size, dur: o.dur, border: o.border, trans: o.trans, stinger: o.stinger, stCut: o.stCut })),
       replay: { sec: S.replay.sec, source: S.replay.source, sources: S.replay.sources, quad: S.replay.quad, autoTake: S.replay.autoTake, autoReturn: S.replay.autoReturn, speed: S.replay.speed,
         size: S.replay.size, sound: S.replay.sound, slowSound: S.replay.slowSound, badge: S.replay.badge, events: S.replay.events.filter(e => e.file).map(({ id, name, tags, angle, at, sec, angles, file }) => ({ id, name, tags, angle, at, sec, angles, file })) },
-      scripts: S.scripts, shortcuts: S.shortcuts, midiOn: S.midiOn,
+      scripts: S.scripts, shortcuts: S.shortcuts, midiOn: S.midiOn, cats: S.cats,
       recMode: S.rec.mode, recVideo: S.rec.video, recAudio: S.rec.audio, recOpts: S.rec.opts, mc: { inputs: S.mc.inputs, withRecord: S.mc.withRecord }, bank: S.bank, buses: S.buses, listen: S.listen
     },
     pgm: S.pgm, pvw: S.pvw,
@@ -54,6 +54,7 @@ export async function load(data, { quiet = false } = {}) {
   if (!Array.isArray(S.replay.sources) || !S.replay.sources.length) S.replay.sources = [S.replay.source || 'pgm'];
   if (st.recMode) S.rec.mode = st.recMode;
   S.scripts = Array.isArray(st.scripts) ? st.scripts : []; S.shortcuts = Array.isArray(st.shortcuts) ? st.shortcuts : []; S.midiOn = !!st.midiOn;
+  S.cats = Array.isArray(st.cats) ? st.cats.filter(c => c && c.id && c.name).map(c => ({ id: String(c.id), name: String(c.name).slice(0, 24), color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#9FB0C0' })) : CATS.map(c => ({ ...c }));
   S.rec.video = st.recVideo || 'pgm'; S.rec.audio = st.recAudio || 'M';
   if (st.recOpts) Object.assign(S.rec.opts, st.recOpts, { second: Object.assign({}, S.rec.opts.second, st.recOpts.second || {}) });
   if (st.mc) Object.assign(S.mc, { inputs: st.mc.inputs || [], withRecord: !!st.mc.withRecord });
@@ -71,6 +72,7 @@ export async function load(data, { quiet = false } = {}) {
   const now = serialize();
   lastSaved = JSON.stringify(now.inputs) + JSON.stringify(now.settings);
   markClean(now);
+  bus.emit('loaded');
   changed();
 }
 
@@ -122,7 +124,7 @@ export async function deleteProject(name) { await fetch('/api/project?name=' + e
    as changes: running clocks and tickers, the position in a playlist or slideshow, and the page of the switcher. */
 let clean = null, cleanSig = '';
 const CLEAN_KEY = 'tally-clean';
-function signature(d) {
+export function signature(d) {
   const c = JSON.parse(JSON.stringify({ i: d.inputs, s: d.settings }));
   delete c.s.bank;
   for (const i of c.i) {

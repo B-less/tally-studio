@@ -14,55 +14,79 @@
 <div class="app" id="app">
 
   <header class="topbar">
+    <div class="brand"><i class="pwr" id="pwr" aria-hidden="true"></i><b>Tally</b><span>Studio</span></div>
     <nav class="menu" aria-label="Project">
-      <div class="brand"><i class="pwr" id="pwr" aria-hidden="true"></i><b>Tally</b><span>Studio</span></div>
-      <button class="mb" id="newBtn" title="Start an empty project">New</button>
-      <button class="mb" id="projBtn" title="Open, import or export a project">Open</button>
-      <button class="mb" id="saveBtn" title="Save this project (Ctrl+S)">Save</button>
-      <button class="mb" id="canvasBtn" title="Edit titles, scenes, framing and overlays on the picture (C)">Canvas</button>
+      <button class="mb" id="newBtn" title="Start an empty project"><i data-icon="file"></i>New</button>
+      <button class="mb" id="projBtn" title="Open, import or export a project"><i data-icon="open"></i>Open</button>
+      <button class="mb ico" id="recentBtn" title="Recent projects" aria-label="Recent projects" aria-haspopup="menu">&#9662;</button>
+      <button class="mb" id="saveBtn" title="Save this project (Ctrl+S)"><i data-icon="save"></i>Save</button>
+      <button class="mb" id="saveAsBtn" title="Save under a new name (Ctrl+Shift+S)">Save as</button>
+      <button class="mb ico" id="undoBtn" title="Undo a change to the setup (Ctrl+Z)" aria-label="Undo"><i data-icon="undo"></i></button>
+      <button class="mb ico" id="redoBtn" title="Redo (Ctrl+Y)" aria-label="Redo"><i data-icon="redo"></i></button>
     </nav>
-    <button class="mb" id="cleanBtn" title="Full-screen program output (F)">Fullscreen</button>
+    <button class="ptitle" id="projTitle" title="Project"><span id="projName">Untitled</span><i id="projDirty" hidden>Unsaved</i></button>
     <nav class="menu end" aria-label="Studio">
-      <button class="mb" id="autoBtn" title="Scripts, shortcuts and MIDI">Automate</button>
-      <button class="mb" id="connectBtn" title="Controller, tally, guest and API links">Connect</button>
-      <button class="mb" id="settingsBtn">Settings</button>
-      <button class="mb q" id="helpBtn" title="Shortcuts and help (?)" aria-label="Help">?</button>
+      <label class="wsel" title="Workspace: how the panels are arranged on this computer"><i data-icon="panel"></i><select id="wsSel" aria-label="Workspace"></select></label>
+      <button class="mb ico" id="wsReset" title="Put this workspace back to how it started" aria-label="Reset workspace"><i data-icon="restart"></i></button>
+      <button class="mb" id="mvBtn" title="Multiview in its own window, for a second screen"><i data-icon="grid"></i><span>Multiview</span></button>
+      <button class="mb" id="canvasBtn" title="Edit titles, scenes, framing and overlays on the picture (C)"><i data-icon="pen"></i><span>Canvas</span></button>
+      <button class="mb" id="autoBtn" title="Scripts, shortcuts and MIDI"><i data-icon="bolt"></i><span>Automate</span></button>
+      <button class="mb" id="connectBtn" title="Controller, tally, guest and API links"><i data-icon="link"></i><span>Connect</span></button>
+      <button class="mb ico" id="cleanBtn" title="Full-screen program output (F)" aria-label="Full-screen program output"><i data-icon="full"></i></button>
+      <button class="mb ico" id="settingsBtn" title="Settings" aria-label="Settings"><i data-icon="gear"></i></button>
+      <button class="mb ico" id="helpBtn" title="Shortcuts and help (?)" aria-label="Help"><i data-icon="help"></i></button>
     </nav>
   </header>
 
   <section class="monitors" aria-label="Preview and program">
     <div class="mon pvwmon">
-      <div class="mhead"><span class="mnum" id="pvwNum"></span><span class="mname" id="pvwName"></span><span class="mrole">Preview</span><button class="mhb" id="pvwEdit" title="Edit this input on the canvas">Edit</button></div>
-      <div class="screen" id="pvwScreen" title="Double-click to run the transition"><canvas id="pvw" width="640" height="360"></canvas></div>
+      <div class="mhead"><span class="mrole">Preview</span><span class="mnum" id="pvwNum"></span><span class="mname" id="pvwName"></span>
+        <span class="mtools">
+          <button class="mhb" id="pvwEdit" title="Edit this input on the canvas">Edit</button>
+          <button class="mhb ico" id="pvwSet" title="Input settings" aria-label="Preview input settings"><i data-icon="gear" data-size="14"></i></button>
+          <button class="mhb ico" id="guideBtn" aria-pressed="false" title="Safe area guides on Preview" aria-label="Safe area guides"><i data-icon="guides" data-size="14"></i></button>
+          <button class="mhb ico" id="pvwFull" title="Preview full screen" aria-label="Preview full screen"><i data-icon="full" data-size="14"></i></button>
+        </span></div>
+      <div class="screen" id="pvwScreen" title="Double-click to run the transition"><canvas id="pvw" width="640" height="360"></canvas><div class="guides" id="guides" hidden><i></i><i></i></div></div>
+      <div class="mfoot"><span class="minfo" id="pvwInfo"></span><div class="pmeter" title="Sound of the preview input, before its fader"><div><i id="vmL"></i></div></div></div>
     </div>
     <div class="mid" id="mid" aria-label="Transitions">
-      <div class="take"><button class="k" id="midAuto" title="Run the transition chosen below (Enter)">Auto</button><button class="k" id="midCut" title="Space">Cut</button></div>
+      <div class="take"><button class="k" id="midCut" title="Swap Preview and Program at once (Space)">Cut</button><button class="k" id="midAuto" title="Run the transition chosen below (Enter)">Auto</button></div>
+      <div class="tbarbox"><input type="range" id="tbar" min="0" max="1000" step="1" value="0" aria-label="T-bar manual transition"></div>
       <div id="quickBtns"></div>
-      <button class="k" id="ftbBtn" title="Fade to black (B)">FTB</button>
-      <div class="ovq" id="ovq" role="group" aria-label="Overlays"></div>
-      <input type="range" id="tbar" min="0" max="1000" step="1" value="0" aria-label="T-bar manual transition">
-      <div class="autoset"><select id="styleSel" aria-label="Transition for Auto and the T-bar" title="Transition for Auto and the T-bar"></select><label><input type="number" id="rateIn" min="0.05" max="10" step="0.05" aria-label="Transition length in seconds">s</label></div>
+      <div class="autoset"><select id="styleSel" aria-label="Transition for Auto and the T-bar" title="Transition for Auto and the T-bar"></select><label title="Length of the transition in milliseconds"><input type="number" id="rateIn" min="50" max="10000" step="50" aria-label="Transition length in milliseconds">ms</label></div>
+      <div class="midrow"><button class="k" id="playTake" title="Start the preview video from its beginning and run the transition">Play in</button><button class="k" id="ftbBtn" title="Fade to black (B)">Black</button></div>
     </div>
     <div class="mon pgmmon">
-      <div class="mhead"><span class="mnum" id="pgmNum"></span><span class="mname" id="pgmName"></span><span class="mrole">Program</span>
-        <span class="osd"><span class="badge rec hidden" id="osdRec">REC</span><span class="badge live hidden" id="osdLive">LIVE</span><span class="badge" id="osdTrans">Mix 1.00</span></span></div>
+      <div class="mhead"><span class="mrole">Program</span><span class="mnum" id="pgmNum"></span><span class="mname" id="pgmName"></span>
+        <span class="osd"><span class="badge" id="osdOvl" hidden></span><span class="badge rec hidden" id="osdRec">REC</span><span class="badge live hidden" id="osdLive">LIVE</span><span class="badge" id="osdTrans">Mix 1.00</span></span></div>
       <div class="screen"><canvas id="pgm" width="1280" height="720"></canvas></div>
-      <div class="pmeter" title="Program sound, left and right"><div><i id="pmL"></i></div><div><i id="pmR"></i></div></div>
+      <div class="mfoot"><span class="tcode" id="pgmTc" title="Time of day: hours, minutes, seconds, frames">00:00:00:00</span><div class="pmeter" title="Program sound, left and right"><div><i id="pmL"></i></div><div><i id="pmR"></i></div></div></div>
     </div>
   </section>
 
+  <section class="rack" aria-label="Overlay channels">
+    <span class="rlabel">Overlays</span>
+    <div class="ovq" id="ovq" role="group" aria-label="Overlays"></div>
+    <button class="mb" id="rackOff" title="Take every overlay off">All off</button>
+  </section>
+
   <div class="bin-head">
-    <div class="tagbar" id="tagbar" role="group" aria-label="Show a colour label"></div>
+    <div class="grip" id="splitGrip" title="Drag to share the height between the screens and the inputs. Double-click: automatic." role="separator" aria-orientation="horizontal"></div>
+    <label class="find"><i data-icon="search" data-size="13"></i><input type="search" id="binFind" placeholder="Find input" aria-label="Find an input" autocomplete="off" spellcheck="false"></label>
     <div class="filters" id="filters" role="group" aria-label="Show inputs"></div>
-    <span class="hint" id="binHint">Click for preview, double-click to cut, right-click to fold. Drag to reorder.</span>
-    <label class="tsize" title="Tile size"><span>Size</span><input type="range" id="tileSize" min="150" max="300" step="2" aria-label="Tile size"></label>
-    <button class="k" id="mixBtn" title="Show or hide the audio mixer">Audio Mixer</button>
+    <div class="tagbar" id="tagbar" role="group" aria-label="Show a category"></div>
+    <button class="mb ico" id="catBtn" title="Edit categories" aria-label="Edit categories"><i data-icon="gear" data-size="13"></i></button>
+    <label class="tsize" title="Tile size"><i data-icon="bank" data-size="13"></i><input type="range" id="tileSize" min="130" max="300" step="2" aria-label="Tile size"></label>
+    <button class="mb ico" id="denseBtn" aria-pressed="false" title="Small tiles: the buttons appear when you point at a tile" aria-label="Small tiles"><i data-icon="bank" data-size="13"></i></button>
+    <button class="mb" id="mixBtn" title="Show or hide the audio mixer"><i data-icon="sliders" data-size="13"></i>Mixer</button>
   </div>
   <section class="bin" aria-label="Inputs">
     <div class="cards" id="cards"></div>
   </section>
 
-  <aside class="mixer" aria-label="Audio mixer">
+  <aside class="mixer" aria-label="Audio mixer" id="mixer">
+    <div class="mixgrip" id="mixGrip" title="Drag to change the mixer width" role="separator" aria-orientation="vertical"></div>
     <div class="strips" id="strips"></div>
     <div class="busrow" id="busStrips"></div>
     <div class="masterbox" id="masterBox"></div>
@@ -71,25 +95,26 @@
   <section class="panel hidden" id="panel" aria-label="More controls"></section>
 
   <footer class="dock" aria-label="Outputs and tools">
-    <button class="k add" id="addBtn" title="Add an input (A)">Add Input</button>
+    <button class="k add" id="addBtn" title="Add an input (A)"><i data-icon="plus"></i>Add input</button>
     <div class="dgroup out">
-      <div class="split"><button class="k cog" id="recCfg" aria-label="Recording settings and MultiCorder" title="Recording settings and MultiCorder">&#9881;</button><button class="k" id="recBtn" title="Record program (R)">Record</button></div>
-      <div class="split"><button class="k cog" id="extCfg" aria-label="Output windows: multiview, vertical" title="Output windows: multiview, vertical">&#9881;</button><button class="k" id="extBtn" title="Open program in its own window for a second screen or projector (X)">External</button></div>
-      <div class="split"><button class="k cog" id="streamCfg" aria-label="Stream settings" title="Stream settings">&#9881;</button><button class="k" id="streamBtn" title="Stream program">Stream</button><button class="k" id="aqBtn" aria-pressed="true">Auto quality</button></div>
-      <button class="k" id="mcBtn" title="Record chosen inputs to their own files at the same time">MultiCorder</button>
+      <div class="split"><button class="k" id="recBtn" title="Record program (R)">Record</button><button class="k cog" id="recCfg" aria-label="Recording settings and MultiCorder" title="Recording settings and MultiCorder"><i data-icon="gear" data-size="14"></i></button></div>
+      <div class="split"><button class="k" id="streamBtn" title="Stream program">Stream</button><button class="k" id="aqBtn" aria-pressed="true">Auto quality</button><button class="k cog" id="streamCfg" aria-label="Stream settings" title="Stream settings"><i data-icon="gear" data-size="14"></i></button></div>
+      <div class="split"><button class="k" id="extBtn" title="Open program in its own window for a second screen or projector (X)">External</button><button class="k cog" id="extCfg" aria-label="Output windows: multiview, vertical" title="Output windows: multiview, vertical"><i data-icon="gear" data-size="14"></i></button></div>
+      <button class="k" id="mcBtn" title="MultiCorder: record chosen inputs to their own files at the same time">MultiCorder</button>
     </div>
     <div class="dgroup tools">
       <div class="split" id="drawers" role="group" aria-label="Control panels">
         <button class="k" data-drawer="trans" aria-expanded="false">Transitions</button>
         <button class="k" data-drawer="rep" aria-expanded="false">Replay</button>
-        <button class="k" data-drawer="ovl" aria-expanded="false">Overlay <i id="ovlCount"></i></button>
+        <button class="k" data-drawer="ovl" aria-expanded="false">Overlay setup <i id="ovlCount"></i></button>
       </div>
       <button class="k" id="drawBtn" aria-pressed="false" title="Draw on the live picture (D)">Draw</button>
       <button class="k" id="scopesBtn" title="Waveform and vectorscope">Scopes</button>
       <button class="k" id="snapBtn" title="Save a still of program">Snapshot</button>
+      <button class="k lockb" id="lockBtn" title="Control Lock: stops clicks and keys on this screen until you hold the button to unlock"><i data-icon="unlock"></i><span>Lock</span></button>
     </div>
     <div class="statline">
-      <div class="stats" id="chipFps" aria-label="Performance"></div>
+      <button class="stats" id="chipFps" aria-label="Performance details" title="Click for performance details"></button>
       <button type="button" class="updbtn" id="updBtn" hidden></button>
       <div class="status">
         <span class="chip" id="chipServer">Server</span>

@@ -76,6 +76,7 @@ export const FUNCTIONS = {
   ftb: () => sw.toggleFtb(),
   fadetoblack: () => sw.toggleFtb(),
   bank: a => { const max = Math.max(0, Math.ceil(S.inputs.length / BANK) - 1); S.bank = clamp(Math.round(num(a.value, 1)) - 1, 0, max); },
+  playin: a => { const i = inp(a, true); if (S.trans) return; sw.setPreview(i.id); media.restart(i); media.play(i); sw.auto(transOpts(a)); },
   // overlays
   overlayin: a => sw.ovlIn(chan(a), a.input ? inp(a).id : null),
   overlayout: a => sw.ovlOut(chan(a)),

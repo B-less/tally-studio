@@ -7,14 +7,19 @@ import { A, hasAudio, ensureAudio, BUSES } from './audio.js';
 import { activate, teardown, webPage, togglePlay, seek, restart, nextItem, listDevices, needsGesture } from './media.js';
 import * as sw from './switcher.js';
 import * as out from './outputs.js';
-import { renderThumb, pipRect, cdLeft, vertical } from './render.js';
+import { renderThumb, pipRect, cdLeft, vertical, R } from './render.js';
 import { replayBuffered, replayInfo, exportEvent, SIZES } from './replay.js';
 import { exec, FUNCTIONS } from './commands.js';
 import { NET, kickGuest } from './net.js';
 import { serialize, load, demoProject, listProjects, saveProject, fetchProject, deleteProject, unsaved, finishClosing } from './project.js';
 import { setupCanvas, openCanvas, canEdit } from './canvas.js';
 import { titleParts, pictures, fromTemplate, liveParts, FIELDS, cdRun, cdReset, cdSet, parseTime, tickerRun, tickerOn } from './design.js';
-import { buildControls, refreshControls, frameControls } from './controls.js';
+import { buildControls, refreshControls, frameControls, showDrawer } from './controls.js';
+import { icon, fillIcons } from './icons.js';
+import { setupWorkspace, setupLock, setLock, locked, popMixer, popped, ws, setWs, useWs } from './workspace.js';
+import { undo, redo, canUndo, canRedo } from './history.js';
+import { KEYS, PRESETS, keyOf, setKey, usePreset, customised, exportKeys, importKeys, showKey, clashes } from './keys.js';
+import { COMMANDS, lineFor } from './registry.js';
 import { ptzPad } from './ptz.js';
 import { openAdd } from './addinput.js';
 import { isWeb, isStream, openLink } from './weblink.js';
@@ -28,21 +33,20 @@ const PIC_TYPES = ['camera', 'screen', 'web', 'video', 'list', 'image', 'guest',
 
 /* ====================================================================== */
 export function buildUI(hooks) {
-  H = hooks;
+  // while an input is being replaced, the next one that is set up takes its place
+  H = { ...hooks, addInput: inp => { const id = replacing; replacing = null; return id && getInput(id) ? hooks.replaceInput(id, inp) : hooks.addInput(inp); } };
+  fillIcons();
   setupCanvas({ addInput: hooks.addInput });
   setupDrawing();
   $('#canvasBtn').addEventListener('click', () => openCanvas(S.pvw));
   $('#pvwEdit').addEventListener('click', () => openCanvas(S.pvw));
-  buildControls($('#panel'), { overlaySettings, transSettings, changed, replayDialog });
+  buildControls($('#panel'), { overlaySettings, transSettings, changed, replayDialog, drawer: k => setWs({ drawer: k }) });
   // top bar
-  $('#addBtn').addEventListener('click', addDialog);
+  $('#addBtn').addEventListener('click', () => addDialog());
   $('#projBtn').addEventListener('click', projectDialog);
-  $('#recBtn').addEventListener('click', () => out.toggleRecord());
+  $('#recBtn').addEventListener('click', () => uiAction('record'));
   $('#recCfg').addEventListener('click', recDialog);
-  $('#streamBtn').addEventListener('click', () => {
-    if (out.streaming()) { if (confirm('Stop streaming?')) out.stopStream(); return; }
-    if (out.startStream() === 'settings') streamDialog();
-  });
+  $('#streamBtn').addEventListener('click', () => uiAction('stream'));
   $('#streamCfg').addEventListener('click', streamDialog);
   $('#aqBtn').addEventListener('click', () => out.setAutoQuality(!out.autoQuality()));
   $('#extBtn').addEventListener('click', () => out.openExternal('pgm'));
@@ -56,12 +60,27 @@ export function buildUI(hooks) {
   $('#helpBtn').addEventListener('click', helpDialog);
   $('#newBtn').addEventListener('click', newProject);
   $('#saveBtn').addEventListener('click', saveCurrent);
-  document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (!document.querySelector('dialog[open]')) saveCurrent(); } });
+  document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (!document.querySelector('dialog[open]')) e.shiftKey ? saveAs() : saveCurrent(); } });
   $('#mcBtn').addEventListener('click', () => { if (!out.multiOn() && !(S.mc.inputs || []).some(id => getInput(id))) { toast('Choose which inputs MultiCorder should record.'); recDialog(); } else out.toggleMulti(); });
-  let mixOn = true; try { mixOn = localStorage.getItem('tally-mixer') !== '0'; } catch (e) { }
-  const showMix = on => { mixOn = on; $('.mixer').classList.toggle('hidden', !on); $('#mixBtn').className = 'k' + (on ? ' on' : ''); $('#mixBtn').setAttribute('aria-pressed', on); try { localStorage.setItem('tally-mixer', on ? '1' : '0'); } catch (e) { } };
-  $('#mixBtn').addEventListener('click', () => showMix(!mixOn)); showMix(mixOn);
-  pollSys(); setInterval(pollSys, 3000);
+  $('#saveAsBtn').addEventListener('click', saveAs); $('#projTitle').addEventListener('click', projectDialog);
+  $('#recentBtn').addEventListener('click', e => recentMenu(e.currentTarget));
+  $('#undoBtn').addEventListener('click', undo); $('#redoBtn').addEventListener('click', redo);
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || document.querySelector('dialog[open]') || /^(input|select|textarea)$/i.test(e.target.tagName)) return;
+    const k = e.key.toLowerCase(); if (k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (k === 'y') { e.preventDefault(); redo(); }
+  });
+  $('#mvBtn').addEventListener('click', () => out.openExternal('multi'));
+  $('#pvwSet').addEventListener('click', () => { const i = getInput(S.pvw); if (i) editInput(i, false); });
+  $('#playTake').addEventListener('click', () => { if (S.pvw) exec('PlayIn', { Input: S.pvw }); });
+  $('#rackOff').addEventListener('click', () => sw.ovlOffAll());
+  $('#catBtn').addEventListener('click', categoryDialog);
+  $('#chipFps').addEventListener('click', detailsDialog);
+  // safe areas: 3.5% for action, 5% for text, as in EBU R 95
+  const guide = on => { $('#guides').hidden = !on; $('#guideBtn').setAttribute('aria-pressed', on); localStorage.setItem('tally-guides', on ? '1' : ''); };
+  $('#guideBtn').addEventListener('click', () => guide($('#guides').hidden)); guide(!!localStorage.getItem('tally-guides'));
+  $('#pvwFull').addEventListener('click', () => $('#pvwScreen').requestFullscreen().catch(() => toast('This browser does not allow full screen here.')));
+  document.addEventListener('fullscreenchange', () => { const big = document.fullscreenElement === $('#pvwScreen'); R.pvw.width = big ? 1280 : 640; R.pvw.height = big ? 720 : 360; });
+  pollSys(); setInterval(pollSys, 2000);
   // monitor middle column
   const q = $('#quickBtns');
   for (let i = 0; i < 4; i++) {
@@ -73,8 +92,8 @@ export function buildUI(hooks) {
     const w = document.createElement('div'); w.className = 'qsplit'; w.append(b, more);
     q.append(w);
   }
-  $('#ovq').innerHTML = S.ovl.map((_, i) => `<button class="k" data-o="${i}">${i + 1}</button>`).join('');
-  $('#ovq').addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b) sw.ovlToggle(+b.dataset.o, null, e.shiftKey); });
+  $('#ovq').innerHTML = S.ovl.map((_, i) => `<div class="oslot"><button class="k" data-o="${i}"><b>${i + 1}</b><span></span><em></em></button><button class="oset" data-os="${i}" title="Overlay ${i + 1} settings" aria-label="Overlay ${i + 1} settings">${icon('gear', 13)}</button></div>`).join('');
+  $('#ovq').addEventListener('click', e => { const c = e.target.closest('[data-os]'); if (c) { overlaySettings(+c.dataset.os); return; } const b = e.target.closest('[data-o]'); if (b) sw.ovlToggle(+b.dataset.o, null, e.shiftKey); });
   $('#ovq').addEventListener('contextmenu', e => { const b = e.target.closest('[data-o]'); if (b) { e.preventDefault(); sw.ovlEmpty(+b.dataset.o); } });
   $('#midCut').addEventListener('click', () => sw.cut());
   $('#midAuto').addEventListener('click', () => sw.auto());
@@ -82,16 +101,52 @@ export function buildUI(hooks) {
   // cards
   const cards = $('#cards');
   cards.addEventListener('click', onCardClick);
-  cards.addEventListener('dblclick', e => { const c = e.target.closest('.card'); if (c && e.target.closest('.thumb, .folded')) sw.setProgram(c.dataset.id); });
+  cards.addEventListener('dblclick', e => { const c = e.target.closest('.card'); if (c && e.target.closest('.thumb, .folded') && !e.target.closest('[data-a]')) editInput(getInput(c.dataset.id), false); });
   cards.addEventListener('contextmenu', e => { const c = e.target.closest('.card'); const inp = c && getInput(c.dataset.id); if (inp) { e.preventDefault(); inp.folded = !inp.folded; changed(); } });
   setupDrag(cards);
   buildFilters();
   buildMaster();
+  setupWorkspace({ drawer: showDrawer, fit: fitScreens, kind: k => { kind = KINDS[k] ? k : 'all'; }, windows: () => { if (!popped()) popMixer(); if (!out.externalOpen('multi')) out.openExternal('multi'); } });
+  setupLock();
+}
+/* what a button and its key both do */
+const askStop = () => localStorage.getItem('tally-ask-stop') || 'stream'; // stream, both or none
+export function uiAction(a) {
+  if (a === 'record') { if (out.recording() && askStop() === 'both' && !confirm('Stop recording?')) return; if (!out.recording()) diskWarning(true); out.toggleRecord(); }
+  else if (a === 'stream') { if (out.streaming()) { if (askStop() === 'none' || confirm('Stop streaming?')) out.stopStream(); } else if (out.startStream() === 'settings') streamDialog(); }
+  else if (a === 'clean') H.openClean(); else if (a === 'external') out.openExternal('pgm');
+  else if (a === 'add') addDialog(); else if (a === 'canvas') openCanvas(S.pvw); else if (a === 'help') helpDialog();
+  else if (a === 'find') { $('#binFind').focus(); $('#binFind').select(); } else if (a === 'lock') setLock(!locked());
+}
+let replacing = null;
+/* a menu under a button: items are [label, what to do, options] or null for a line */
+function popMenu(btn, items) {
+  const old = $('.popm'); if (old) { old.close(); if (old.from === btn) return; }
+  const m = document.createElement('div'); m.className = 'popm'; m.from = btn; m.setAttribute('role', 'menu');
+  for (const it of items) {
+    if (!it) { m.append(document.createElement('hr')); continue; }
+    const [label, run, o = {}] = it, b = document.createElement('button');
+    b.setAttribute('role', o.on == null ? 'menuitem' : 'menuitemradio'); if (o.on != null) b.setAttribute('aria-checked', o.on);
+    if (o.color) { const w = document.createElement('i'); w.className = 'sw'; w.style.setProperty('--t', o.color); b.append(w); }
+    b.append(label); if (o.danger) b.className = 'danger'; b.disabled = !run; b.addEventListener('click', () => { m.close(); run(); }); m.append(b);
+  }
+  const away = e => { if (!m.contains(e.target) && !btn.contains(e.target)) m.close(); };
+  const keys = e => {
+    const l = [...m.querySelectorAll('button:enabled')], k = l.indexOf(document.activeElement);
+    if (e.key === 'Escape') { m.close(); btn.focus(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') l[(k + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); else if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Tab') return;
+    e.stopPropagation(); if (e.key.startsWith('Arrow') || e.key === 'Escape') e.preventDefault();
+  };
+  m.close = () => { m.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', keys, true); };
+  document.body.append(m);
+  const r = btn.getBoundingClientRect(), up = r.bottom + m.offsetHeight + 6 > innerHeight;
+  m.style.left = Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, r.left)) + 'px'; m.style.top = Math.max(6, up ? r.top - m.offsetHeight - 3 : r.bottom + 3) + 'px';
+  document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', keys, true);
+  const f = m.querySelector('button:enabled'); if (f) f.focus();
 }
 
 /* ====================================================================== */
 /* inputs bin                                                              */
-let cardSig = '';
+let cardSig = null;
 const cardRefs = new Map();
 function cardHtml(inp) {
   const vid = ['video', 'list', 'audiofile'].includes(inp.type);
@@ -109,89 +164,117 @@ function cardHtml(inp) {
   }
   if (inp.type === 'gt' && inp.rt.doc && titleFields(inp).time) live = '<button class="cb" data-a="gcd" title="Countdown: start or stop">Start</button><button class="cb" data-a="gcr" title="Countdown: back to the full time">Reset</button>';
   if (inp.type === 'vset' && inp.vs && inp.vs.shots.length > 1) extra = `<div class="cextra" role="group" aria-label="Camera shots">${inp.vs.shots.slice(0, 4).map((s, k) => `<button class="cb" data-a="sh:${k}" title="Move to: ${esc(s.name)}">${esc(shotName(s.name))}</button>`).join('')}</div>`;
-  if (inp.type === 'list' || inp.type === 'photos') extra = `<div class="cextra">${inp.type === 'photos' ? '<button class="cb" data-a="play" title="Play or pause">&#9654;</button>' : ''}<button class="cb" data-a="prev">Prev</button><button class="cb" data-a="next">Next</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
-  return `<div class="chead"><span class="num"></span><span class="cname"></span><button class="cg ctag" data-a="tag" title="Colour label" aria-label="Colour label"><i></i></button></div>
-    <div class="thumb" title="Click: preview. Double-click: cut to program. Right-click: fold the tile."><canvas width="192" height="108"></canvas><span class="ttype">${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}</span>
-    ${vid ? '<div class="prog" data-a="seek"><i></i></div><span class="ptime"></span>' : ''}${AV_TYPES.includes(inp.type) ? '<div class="tmeter"><i></i></div>' : ''}</div>
-    <div class="cbtns">
-      <button class="cb" data-a="close" title="Remove this input">Close</button><button class="cb wide" data-a="cut" title="Cut to program">Cut</button><button class="cb" data-a="go" title="GO: ${inp.go ? 'run this input\'s GO actions' : 'preview this input and run the transition'}">GO</button>
-      ${AV_TYPES.includes(inp.type) ? '<button class="cb" data-a="mute" title="Mute">Mute</button>' : ''}
-      ${vid ? '<button class="cb" data-a="play" title="Play or pause">&#9654;</button><button class="cb" data-a="restart" title="Restart">&#8634;</button>' : ''}
-      ${inp.ptz && inp.ptz.on ? '<button class="cb" data-a="ptz" title="PTZ camera control">PTZ</button>' : ''}
-      ${live}
-    </div>
-    <div class="ovk" role="group" aria-label="Overlays">${S.ovl.map((_, i) => `<button class="cb" data-a="o${i}" title="Overlay ${i + 1} on or off (Shift: cut)">${i + 1}</button>`).join('')}<button class="cg" data-a="edit" title="Input settings" aria-label="Input settings">&#9881;</button></div>${extra}`;
+  if (inp.type === 'list' || inp.type === 'photos') extra = `<div class="cextra">${inp.type === 'photos' ? `<button class="cb" data-a="play" title="Play or pause">${icon('play', 12)}</button>` : ''}<button class="cb" data-a="prev" title="Previous">${icon('prev', 12)}</button><button class="cb" data-a="next" title="Next">${icon('next', 12)}</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
+  const cb = (a, text, title) => `<button class="cb" data-a="${a}" title="${title}">${text}</button>`;
+  return `<div class="thumb" title="Click: preview. Double-click: settings. Right-click: fold the tile."><canvas width="192" height="108"></canvas><span class="tstate"></span><span class="tsrc"></span>
+    ${vid ? '<div class="prog" data-a="seek" title="Jump to this place"><i></i></div><span class="ptime" title="Time left"></span>' : ''}${AV_TYPES.includes(inp.type) ? '<div class="tmeter"><i></i></div>' : ''}</div>
+    <div class="chead"><span class="num"></span><span class="ttype" title="${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}">${icon(inp.type, 14)}</span><span class="cname"></span><button class="cg" data-a="edit" title="Input settings" aria-label="Input settings">${icon('gear', 14)}</button><button class="cg" data-a="more" title="Rename, duplicate, replace, category, remove" aria-label="More" aria-haspopup="menu">${icon('dots', 14)}</button></div>
+    <div class="cbtns">${cb('cut', 'Cut', 'Cut straight to program')}${cb('go', 'Go', inp.go ? "Run this input's GO actions" : 'Preview this input and run the transition')}${AV_TYPES.includes(inp.type) ? cb('mute', 'Mute', 'Mute') : ''}${vid ? cb('play', icon('play', 12), 'Play or pause') + cb('restart', icon('restart', 12), 'Back to the start') + cb('loop', icon('loop', 13), 'Repeat') : ''}${inp.ptz && inp.ptz.on ? cb('ptz', 'PTZ', 'Camera movement') : ''}${live}</div>
+    <div class="ovk" role="group" aria-label="Overlays">${S.ovl.map((_, i) => cb('o' + i, i + 1, `Overlay ${i + 1} on or off (Shift: no fade)`)).join('')}</div>${extra}`;
 }
 /* show one kind of input at a time */
 const KINDS = {
   all: ['All', null],
-  live: ['Live', ['camera', 'screen', 'web', 'guest', 'netstream', 'delay']],
-  media: ['Media', ['video', 'list', 'image', 'photos', 'replay']],
-  gfx: ['Graphics', ['title', 'gt', 'scene', 'vset', 'color', 'bars', 'clock', 'black']],
-  audio: ['Audio', ['audio', 'audiofile']]
+  cam: ['Cameras', ['camera', 'screen', 'netstream']],
+  media: ['Video', ['video', 'list', 'delay']],
+  gfx: ['Graphics', ['title', 'gt', 'image', 'photos', 'web']],
+  audio: ['Audio', ['audio', 'audiofile']],
+  guest: ['Guests', ['guest']],
+  vset: ['Sets', ['vset']],
+  replay: ['Replay', ['replay']],
+  other: ['Other', ['scene', 'color', 'bars', 'clock', 'black']]
 };
-// colour labels are free for the user to group inputs; none of them is a tally colour (red, green, amber)
-const TAGS = { sky: ['Sky', '#4AA8FF'], violet: ['Violet', '#9B7BFF'], pink: ['Pink', '#F277C6'], teal: ['Teal', '#2CC9C0'], sand: ['Sand', '#D9C39A'], slate: ['Slate', '#9FB0C0'] };
-let kind = 'all', tagSel = '';
-const inKind = inp => (!KINDS[kind][1] || KINDS[kind][1].includes(inp.type)) && (!tagSel || inp.tag === tagSel);
-function tagMenu(inp, btn) {
-  const old = $('#tagpop'); if (old) { const same = old.dataset.id === inp.id; old.remove(); if (same) return; }
-  const m = document.createElement('div'); m.id = 'tagpop'; m.dataset.id = inp.id; m.setAttribute('role', 'menu');
-  m.innerHTML = Object.entries(TAGS).map(([k, t]) => `<button role="menuitemradio" aria-checked="${inp.tag === k}" data-t="${k}" title="${t[0]}" aria-label="${t[0]}" style="--t:${t[1]}"></button>`).join('') + '<button class="none" role="menuitem" data-t="">None</button>';
-  const r = btn.getBoundingClientRect();
-  document.body.append(m);
-  m.style.left = Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, r.right - m.offsetWidth)) + 'px'; m.style.top = r.bottom + 4 + 'px';
-  const close = () => { m.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc1, true); };
-  const away = e => { if (!m.contains(e.target) && !btn.contains(e.target)) close(); };
-  const esc1 = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); btn.focus(); } };
-  document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', esc1, true);
-  m.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { inp.tag = b.dataset.t; close(); changed(); } });
+let kind = 'all', tagSel = '', findText = '';
+const cat = id => S.cats.find(c => c.id === id);
+const shownInBin = inp => (!KINDS[kind][1] || KINDS[kind][1].includes(inp.type)) && (!tagSel || inp.tag === tagSel) && (!findText || `${inputNum(inp.id)} ${inp.name} ${TYPES[inp.type]}`.toLowerCase().includes(findText));
+function inputMenu(inp, btn) {
+  const air = tally().pgm.has(inp.id);
+  popMenu(btn, [
+    ['Input settings', () => editInput(inp, false)], canEdit(inp) ? ['Edit on the canvas', () => openCanvas(inp.id)] : ['Edit on the canvas', null],
+    ['Rename', () => rename(inp)], ['Duplicate', () => duplicate(inp)], ['Replace with another source', () => { if (air && !confirm(`${inp.name} is on air. Replace it now?`)) return; addDialog(inp.id); }],
+    [inp.folded ? 'Open the tile' : 'Fold the tile', () => { inp.folded = !inp.folded; changed(); }], null,
+    ...S.cats.map(c => [c.name, () => { inp.tag = inp.tag === c.id ? '' : c.id; changed(); }, { color: c.color, on: inp.tag === c.id }]), ['No category', () => { inp.tag = ''; changed(); }, { on: !cat(inp.tag) }], ['Edit categories', categoryDialog], null,
+    ['Remove', () => removeAsk(inp), { danger: true }]]);
+}
+function removeAsk(inp) {
+  const n = inputNum(inp.id), air = tally().pgm.has(inp.id);
+  if (confirm(air ? `Input ${n}, ${inp.name}, is ON AIR. Removing it changes what viewers see now. Remove it?` : `Remove input ${n}, ${inp.name}?`)) H.removeInput(inp);
+}
+function duplicate(inp) { return H.addInput(newInput(inp.type, JSON.parse(JSON.stringify(Object.assign({}, inp, { rt: undefined, id: undefined, name: (inp.name + ' copy').slice(0, 40) }))))); }
+function rename(inp) {
+  const r = cardRefs.get(inp.id); if (!r) return; if (inp.folded) { inp.folded = false; changed(); }
+  const f = document.createElement('input'); f.type = 'text'; f.maxLength = 40; f.value = inp.name; f.setAttribute('aria-label', 'Name'); r.name.replaceChildren(f); r.editing = true; r.el.draggable = false; f.focus(); f.select();
+  let done = false; const end = keep => { if (done) return; done = true; if (keep && f.value.trim()) inp.name = f.value.trim(); r.editing = false; r.el.draggable = true; changed(); };
+  f.addEventListener('blur', () => end(true)); f.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); });
+}
+function categoryDialog() {
+  const d = dlg('catDlg', 'wide');
+  const draw = () => {
+    d.innerHTML = `<h2>Categories</h2><div class="lcd"><p class="hint">Sort inputs into groups of your own. Choosing a group above the tiles only changes which tiles you see, never what is on air.</p>
+      ${S.cats.map((c, k) => `<div class="catrow" data-k="${k}"><input type="color" value="${c.color}" aria-label="Colour of ${esc(c.name)}"><input type="text" maxlength="24" value="${esc(c.name)}" aria-label="Name"><span class="hint">${S.inputs.filter(i => i.tag === c.id).length} inputs</span><button class="lbtn" data-m="-1" ${k ? '' : 'disabled'} aria-label="Move ${esc(c.name)} up">Up</button><button class="lbtn" data-m="1" ${k < S.cats.length - 1 ? '' : 'disabled'} aria-label="Move ${esc(c.name)} down">Down</button><button class="lbtn danger" data-x aria-label="Remove ${esc(c.name)}">Remove</button></div>`).join('') || '<p class="hint">No categories.</p>'}
+      <div class="lbtns"><button class="lbtn" id="ctAdd">New category</button></div></div><div class="row-end"><button class="k" id="ctClose">Close</button></div>`;
+    d.querySelectorAll('.catrow').forEach(r => {
+      const k = +r.dataset.k, c = S.cats[k], [col, name] = r.querySelectorAll('input');
+      col.addEventListener('input', () => { c.color = col.value; changed(); }); name.addEventListener('input', () => { if (name.value.trim()) { c.name = name.value.trim(); changed(); } });
+      r.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => { const to = k + +b.dataset.m; S.cats.splice(to, 0, S.cats.splice(k, 1)[0]); changed(); draw(); }));
+      r.querySelector('[data-x]').addEventListener('click', () => { S.cats.splice(k, 1); for (const i of S.inputs) if (i.tag === c.id) i.tag = ''; changed(); draw(); });
+    });
+    $('#ctAdd', d).addEventListener('click', () => { S.cats.push({ id: 'c' + Date.now().toString(36), name: 'Category ' + (S.cats.length + 1), color: ['#4AA8FF', '#9B7BFF', '#F277C6', '#2CC9C0', '#D9C39A'][S.cats.length % 5] }); changed(); draw(); const l = d.querySelectorAll('.catrow input[type=text]'); l[l.length - 1].select(); });
+    $('#ctClose', d).addEventListener('click', () => d.close());
+  };
+  draw(); if (!d.open) d.showModal();
 }
 // Preview and Program take all the height that one row of input tiles (down to their overlay buttons) doesn't need.
-let tileNeed = 200;
+let tileNeed = 160;
 function fitScreens() {
   const mon = $('.monitors'), app = $('.app');
   if (innerWidth <= 900) return mon.style.removeProperty('--mh');
-  const h = s => $(s).offsetHeight, bin = h('.bin'), panel = $('#panel'), open = !panel.classList.contains('hidden');
-  const btns = bin && [...document.querySelectorAll('#cards .card .ovk')].find(b => b.offsetHeight);
-  if (btns) tileNeed = 4 + btns.getBoundingClientRect().bottom - btns.closest('.card').getBoundingClientRect().top + 10;
-  tileNeed = Math.max(tileNeed, 188); // the mixer beside the tiles
-  let need = tileNeed;
+  const h = q => $(q).offsetHeight, bin = h('.bin'), panel = $('#panel'), open = !panel.classList.contains('hidden'), w = ws();
+  const one = bin && [...document.querySelectorAll('#cards .card:not(.folded):not(.hidden)')].map(c => c.querySelector(w.dense ? '.chead' : '.ovk')).find(b => b && b.offsetHeight);
+  if (one) tileNeed = one.getBoundingClientRect().bottom - one.closest('.card').getBoundingClientRect().top + 10;
+  let need = Math.max(tileNeed, w.mix && !popped() ? 176 : 0); // the mixer beside the tiles
   if (open) {
     const top = panel.getBoundingClientRect().top - panel.scrollTop, inner = Math.max(0, ...[...panel.children].map(c => c.getBoundingClientRect().bottom - top)) + 12;
-    need = bin ? tileNeed + Math.min(inner, innerHeight * 0.34) + 8 : Math.max(tileNeed, inner);
+    need = bin ? need + Math.min(inner, innerHeight * 0.34) : Math.max(need, inner);
   }
-  const extra = mon.querySelector('.pgmmon').offsetHeight - $('#pgm').offsetHeight;
-  mon.style.setProperty('--mh', Math.max(170, Math.floor(app.clientHeight - h('.topbar') - h('.bin-head') - h('.dock') - 4 - need - extra)) + 'px');
+  const pg = $('.pgmmon'), extra = pg.offsetHeight - $('#pgm').offsetHeight + 4;
+  const room = app.clientHeight - h('.topbar') - h('.rack') - 4 - h('.bin-head') - h('.dock') - extra;
+  // the divider sets a share of the window; without it the screens get what one row of tiles leaves
+  const most = Math.min((innerWidth - 160) / 2 * 9 / 16, room - (w.split ? 110 : need));
+  mon.style.setProperty('--mh', Math.floor(Math.max(120, w.split ? Math.min(w.split * innerHeight, most) : most)) + 'px');
 }
 function watchScreens() {
   let q = 0; const later = () => { if (!q) q = requestAnimationFrame(() => { q = 0; fitScreens(); }); };
-  const ro = new ResizeObserver(later); for (const s of ['.app', '.topbar', '.dock', '#panel', '#cards']) ro.observe($(s));
+  const ro = new ResizeObserver(later); for (const s of ['.app', '.topbar', '.dock', '.rack', '#panel', '#cards']) ro.observe($(s));
   const mo = new MutationObserver(later); mo.observe($('#cards'), { childList: true }); mo.observe($('#panel'), { childList: true, attributes: true, attributeFilter: ['class', 'data-show'] });
   document.fonts.ready.then(later); later();
 }
+let seenTiles = null;
 function buildFilters() {
   watchScreens();
   const f = $('#filters');
   f.innerHTML = Object.entries(KINDS).map(([k, v]) => `<button data-kind="${k}">${v[0]} <i></i></button>`).join('');
   f.addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (b) { kind = b.dataset.kind; changed(); } });
   $('#tagbar').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { tagSel = tagSel === b.dataset.t ? '' : b.dataset.t; changed(); } });
-  const size = $('#tileSize'); let v = 208;
-  try { v = +localStorage.getItem('tally-tile') || 208; } catch (e) { }
-  const set = n => { $('#cards').style.setProperty('--tile', n + 'px'); fitScreens(); };
-  size.value = v; set(v);
-  size.addEventListener('input', () => { set(size.value); try { localStorage.setItem('tally-tile', size.value); } catch (e) { } });
+  const find = $('#binFind');
+  find.addEventListener('input', () => { findText = find.value.trim().toLowerCase(); changed(); });
+  find.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { find.value = findText = ''; find.blur(); changed(); }
+    if (e.key === 'Enter') { const i = S.inputs.find(shownInBin); if (i) { sw.setPreview(i.id); find.blur(); } } // the first match goes to Preview
+  });
+  // tiles that are scrolled out of sight are not drawn
+  seenTiles = new IntersectionObserver(l => { for (const e of l) { const r = cardRefs.get(e.target.dataset.id); if (r) r.seen = e.isIntersecting; } }, { root: $('#cards'), rootMargin: '60px' });
 }
 let tagSig = null;
 function refreshFilters() {
-  const used = Object.keys(TAGS).filter(k => S.inputs.some(i => i.tag === k));
-  if (tagSel && !used.includes(tagSel)) tagSel = '';
-  const sig = used.join() + '|' + tagSel;
-  const tab = k => used.includes(k) ? `title="Show only ${TAGS[k][0]}"` : `disabled title="${TAGS[k][0]}: no input has this label"`;
-  if (sig !== tagSig) { tagSig = sig; $('#tagbar').innerHTML = Object.keys(TAGS).map(k => `<button data-t="${k}" class="${k === tagSel ? 'on' : ''}" aria-pressed="${k === tagSel}" ${tab(k)} aria-label="Show only ${TAGS[k][0]}" style="--t:${TAGS[k][1]}"></button>`).join(''); }
+  const used = S.cats.filter(c => S.inputs.some(i => i.tag === c.id));
+  if (tagSel && !used.some(c => c.id === tagSel)) tagSel = '';
+  const sig = JSON.stringify(used) + tagSel;
+  if (sig !== tagSig) { tagSig = sig; $('#tagbar').innerHTML = used.map(c => `<button data-t="${esc(c.id)}" class="${c.id === tagSel ? 'on' : ''}" aria-pressed="${c.id === tagSel}" title="Show only ${esc(c.name)}" style="--t:${c.color}">${esc(c.name)}</button>`).join(''); }
+  if (kind !== 'all' && !S.inputs.some(i => KINDS[kind][1].includes(i.type))) kind = 'all';
   $$('#filters [data-kind]').forEach(b => {
     const t = KINDS[b.dataset.kind][1], n = t ? S.inputs.filter(i => t.includes(i.type)).length : S.inputs.length;
-    b.querySelector('i').textContent = n; b.classList.toggle('on', b.dataset.kind === kind); b.setAttribute('aria-pressed', b.dataset.kind === kind);
+    b.querySelector('i').textContent = n; b.classList.toggle('hidden', !n && !!t); b.classList.toggle('on', b.dataset.kind === kind); b.setAttribute('aria-pressed', b.dataset.kind === kind);
   });
 }
 function buildCards() {
@@ -200,7 +283,7 @@ function buildCards() {
   if (sig === cardSig) return;
   cardSig = sig;
   cards.innerHTML = '';
-  cardRefs.clear();
+  cardRefs.clear(); seenTiles.disconnect();
   for (const inp of S.inputs) {
     const c = document.createElement('div');
     c.className = 'card'; c.dataset.id = inp.id; c.draggable = true;
@@ -208,13 +291,15 @@ function buildCards() {
     cards.append(c);
     cardRefs.set(inp.id, {
       el: c, ctx: c.querySelector('canvas').getContext('2d', { alpha: false }), name: c.querySelector('.cname'), num: c.querySelector('.num'),
-      prog: c.querySelector('.prog i'), ptime: c.querySelector('.ptime'), item: c.querySelector('[data-r=item]'), meter: c.querySelector('.tmeter i'),
+      prog: c.querySelector('.prog i'), ptime: c.querySelector('.ptime'), state: c.querySelector('.tstate'), src: c.querySelector('.tsrc'), item: c.querySelector('[data-r=item]'), meter: c.querySelector('.tmeter i'),
       btn: k => c.querySelector(`[data-a="${k}"]`)
     });
   }
+  for (const r of cardRefs.values()) seenTiles.observe(r.el);
+  const none = document.createElement('p'); none.className = 'nofind hidden'; none.textContent = 'No input matches. Clear the search or choose All.'; cards.append(none);
   const add = document.createElement('button');
-  add.className = 'addcard'; add.textContent = '+ Add input';
-  add.addEventListener('click', addDialog);
+  add.className = 'addcard'; add.textContent = 'Add input';
+  add.addEventListener('click', () => addDialog());
   cards.append(add);
 }
 function refreshCards(tl) {
@@ -224,17 +309,17 @@ function refreshCards(tl) {
     const r = cardRefs.get(inp.id); if (!r) return;
     const onP = tl.pgm.has(inp.id), onV = tl.pvw.has(inp.id) && !onP;
     r.el.classList.toggle('pgm', onP); r.el.classList.toggle('pvw', onV);
-    r.el.classList.toggle('hidden', !inKind(inp)); r.el.classList.toggle('folded', !!inp.folded);
-    r.el.title = inp.folded ? `${inp.name}. Click: preview. Double-click: cut to program. Right-click: open the tile.` : '';
-    r.el.style.setProperty('--t', TAGS[inp.tag] ? TAGS[inp.tag][1] : 'transparent'); r.el.classList.toggle('tagged', !!TAGS[inp.tag]);
+    r.el.classList.toggle('hidden', !shownInBin(inp)); r.el.classList.toggle('folded', !!inp.folded);
+    r.el.title = inp.folded ? `${inp.name}. Click: preview. Double-click: settings. Right-click: open the tile.` : '';
+    r.el.style.setProperty('--t', cat(inp.tag) ? cat(inp.tag).color : 'transparent');
+    r.state.textContent = onP ? 'PGM' : onV ? 'PVW' : ''; r.src.textContent = inp.rt.status || '';
     r.num.textContent = k + 1;
-    r.name.textContent = inp.name + (inp.rt.status && inp.rt.status !== 'Connecting' ? '' : '');
-    r.name.title = inp.rt.status || inp.name;
-    S.ovl.forEach((o, i) => { const b = r.btn('o' + i); if (b) b.className = 'cb' + (o.input === inp.id && (o.onAir || o.alpha > 0) ? ' green' : ''); });
-    const cutB = r.btn('cut'); if (cutB) cutB.className = 'cb wide' + (inp.id === S.pgm ? ' green' : '');
+    if (!r.editing) { r.name.textContent = inp.name; r.name.title = inp.name; }
+    S.ovl.forEach((o, i) => { const b = r.btn('o' + i); if (b) b.className = 'cb' + (o.input === inp.id && (o.onAir || o.alpha > 0) ? ' red' : ''); });
+    const cutB = r.btn('cut'); if (cutB) cutB.className = 'cb' + (inp.id === S.pgm ? ' red' : ''); const lp = r.btn('loop'); if (lp) lp.className = 'cb' + (inp.loop ? ' white' : '');
     const mb = r.btn('mute'); if (mb) mb.className = 'cb' + (inp.audio.mute ? ' red' : '');
     const v = videoEl(inp), pb = r.btn('play');
-    if (pb) { const on = inp.type === 'photos' ? inp.show.play : v && !v.paused; pb.innerHTML = on ? '&#10073;&#10073;' : '&#9654;'; pb.className = 'cb' + (on ? ' green' : ''); }
+    if (pb) { const on = inp.type === 'photos' ? inp.show.play : v && !v.paused; if (r.playing !== !!on) { r.playing = !!on; pb.innerHTML = icon(on ? 'pause' : 'play', 12); } pb.className = 'cb' + (on ? ' green' : ''); }
     if (inp.type === 'title') {
       const b = r.btn('cd'); if (b) { b.textContent = inp.title.cd.run ? 'Stop' : 'Clock'; b.className = 'cb' + (inp.title.cd.run ? ' green' : ''); }
       for (const p of liveParts(inp.title)) { const q = r.btn('lv:' + p.key); if (!q) continue; const on = p.kind === 'timer' ? p.cd.run : tickerOn(p.h); q.textContent = p.kind === 'timer' ? (on ? 'Stop' : 'Start') : on ? 'Pause' : 'Run'; q.className = 'cb' + (p.kind === 'timer' && on ? ' green' : p.kind === 'ticker' && !on ? ' amber' : ''); }
@@ -243,6 +328,7 @@ function refreshCards(tl) {
     if (inp.vs) inp.vs.shots.forEach((_, k) => { const b = r.btn('sh:' + k); if (b) b.className = 'cb' + (k === inp.vs.shot ? ' on' : ''); });
     if (r.item) { const L = inp.type === 'photos' ? inp.show : inp.list; r.item.textContent = L.items.length ? `${L.index + 1} / ${L.items.length}` : 'Empty'; }
   });
+  $('.nofind').classList.toggle('hidden', !S.inputs.length || S.inputs.some(shownInBin));
 }
 const mediaPics = async () => { try { return (await (await fetch('/api/media')).json()).filter(f => f.kind === 'image'); } catch (e) { return []; } };
 function onCardClick(e) {
@@ -269,8 +355,8 @@ function onCardClick(e) {
     case 'prev': nextItem(inp, -1); break;
     case 'next': nextItem(inp, 1); break;
     case 'edit': editInput(inp, false); break;
-    case 'close': if (confirm(`Remove ${inp.name}?`)) H.removeInput(inp); break;
-    case 'tag': tagMenu(inp, btn); break;
+    case 'loop': exec('Loop', { Input: inp.id }); break;
+    case 'more': inputMenu(inp, btn); break;
     case 'ptz': ptzPad(inp); break;
     case 'go': auto.go(inp); break;
     case 'seek': { const r = btn.getBoundingClientRect(); seek(inp, clamp((e.clientX - r.left) / r.width, 0, 1)); break; }
@@ -298,7 +384,7 @@ function setupDrag(cards) {
   });
 }
 export function renderThumbs(t) {
-  for (const inp of S.inputs) { const r = cardRefs.get(inp.id); if (r && !inp.folded) renderThumb(r.ctx, inp, t); }
+  for (const inp of S.inputs) { const r = cardRefs.get(inp.id); if (r && !inp.folded && r.seen !== false) renderThumb(r.ctx, inp, t); }
 }
 
 /* ====================================================================== */
@@ -306,22 +392,34 @@ export function renderThumbs(t) {
 let stripSig = null;
 const stripRefs = new Map();
 const M = {};
+const SCALE = `<div class="scale" aria-hidden="true">${[0, -12, -24, -36, -48].map(d => `<span style="top:${(-d / 60 * 100).toFixed(1)}%">${-d}</span>`).join('')}</div>`;
+// peaks stay on the meter for 1.5 s; the level turns red after a clip until it is clicked
+const holds = new Map();
+function hold(key, lv, bar, db) {
+  const now = performance.now(); let h = holds.get(key); if (!h) holds.set(key, h = { v: 0, t: 0, clip: false });
+  if (lv >= h.v) { h.v = lv; h.t = now; } else if (now - h.t > 1500) h.v = Math.max(lv, h.v - 0.02);
+  if (lv >= 0.998) h.clip = true;
+  if (bar) { bar.style.bottom = (h.v * 100).toFixed(1) + '%'; bar.style.opacity = h.v > 0.01 ? 1 : 0; } if (db) db.classList.toggle('clip', h.clip);
+}
 function buildMaster() {
   const box = $('#masterBox');
   box.innerHTML = `<div class="sname">Master</div>
-    <div class="vf"><div class="vmeter"><i id="mL"></i></div><div class="vmeter"><i id="mR"></i></div><input type="range" class="fader" id="mFader" min="-60" max="12" step="0.5" value="0" aria-label="Master level"></div>
-    <span class="dbv" id="mDb">0.0</span>
+    <div class="vf">${SCALE}<div class="vmeter"><i id="mL"></i><u id="mPL"></u></div><div class="vmeter"><i id="mR"></i><u id="mPR"></u></div><input type="range" class="fader" id="mFader" min="-60" max="12" step="0.5" value="0" aria-label="Master level"></div>
+    <button class="dbv" id="mDb" title="Master level. Red: the sound was too loud. Click to clear.">0.0</button>
+    <div class="mtop"><button class="cb" id="mNarrow" title="Narrow or wide strips" aria-label="Narrow or wide strips">${icon('sliders', 13)}</button><button class="cb" id="mPop" title="Mixer in its own window, or back" aria-label="Mixer in its own window, or back">${icon('popout', 13)}</button></div>
     <button class="cb" id="mListen" title="Hear the chosen mix on this computer. Use headphones if a mic is live.">Listen</button>
     <select id="mListenSrc" aria-label="Mix to listen to">${['M', ...BUSES].map(b => `<option value="${b}">${b === 'M' ? 'Master' : 'Bus ' + b}</option>`).join('')}</select>
     <button class="cb" id="mFtbA" title="Fade the sound with fade to black">FTB audio</button>`;
-  M.f = $('#mFader'); M.db = $('#mDb'); M.l = $('#mL'); M.r = $('#mR');
+  M.f = $('#mFader'); M.db = $('#mDb'); M.l = $('#mL'); M.r = $('#mR'); M.pl = $('#mPL'); M.pr = $('#mPR');
   M.f.addEventListener('input', () => { S.masterDb = +M.f.value; changed(); });
   M.f.addEventListener('dblclick', () => { S.masterDb = 0; changed(); });
+  $('#mNarrow').addEventListener('click', () => setWs({ narrow: !ws().narrow })); $('#mPop').addEventListener('click', popMixer);
+  $('#mDb').addEventListener('click', () => { for (const h of holds.values()) h.clip = false; });
   $('#mListen').addEventListener('click', () => { ensureAudio(); S.monitor = !S.monitor; changed(); if (S.monitor) toast('Listening to program audio. Use headphones to avoid feedback.'); });
   $('#mFtbA').addEventListener('click', () => { S.ftbAudio = !S.ftbAudio; changed(); });
   $('#mListenSrc').addEventListener('change', e => { S.listen = e.target.value; changed(); });
   const bs = $('#busStrips');
-  bs.innerHTML = BUSES.map(b => `<div class="bstrip" data-b="${b}"><div class="sname">Bus ${b}</div><div class="vf"><div class="vmeter"><i></i></div><input type="range" class="fader" min="-60" max="12" step="0.5" aria-label="Bus ${b} level"></div><span class="dbv"></span><button class="cb" data-a="mute">Mute</button></div>`).join('');
+  bs.innerHTML = BUSES.map(b => `<div class="bstrip" data-b="${b}"><div class="sname">Bus ${b}</div><div class="vf"><div class="vmeter"><i></i><u></u></div><input type="range" class="fader" min="-60" max="12" step="0.5" aria-label="Bus ${b} level"></div><span class="dbv"></span><button class="cb" data-a="mute">Mute</button></div>`).join('');
   bs.addEventListener('input', e => { const s = e.target.closest('.bstrip'); if (s && e.target.classList.contains('fader')) { S.buses[s.dataset.b].db = +e.target.value; changed(); } });
   bs.addEventListener('dblclick', e => { const s = e.target.closest('.bstrip'); if (s && e.target.classList.contains('fader')) { S.buses[s.dataset.b].db = 0; changed(); } });
   bs.addEventListener('click', e => { const s = e.target.closest('.bstrip'), b = e.target.closest('[data-a=mute]'); if (s && b) { const x = S.buses[s.dataset.b]; x.mute = !x.mute; changed(); } });
@@ -339,6 +437,7 @@ function buildMaster() {
     const rb = e.target.closest('[data-bus]');
     if (rb) { const k = rb.dataset.bus, a = inp.audio; a.buses = a.buses.includes(k) ? a.buses.split(k).join('') : a.buses + k; changed(); return; }
     const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'clip') { const h = holds.get(inp.id); if (h) h.clip = false; return; }
     if (b.dataset.a === 'fx') { editInput(inp, false, 'audio'); return; }
     if (b.dataset.a === 'solo') inp.audio.solo = !inp.audio.solo;
     if (b.dataset.a === 'mute') inp.audio.mute = !inp.audio.mute;
@@ -357,12 +456,12 @@ function refreshMixer(tl) {
     for (const inp of list) {
       const s = document.createElement('div'); s.className = 'strip'; s.dataset.id = inp.id;
       s.innerHTML = `<div class="sname"><span class="sn"></span> <span class="st"></span></div>
-        <div class="vf"><div class="vmeter"><i></i></div><input type="range" class="fader" min="-60" max="12" step="0.5" aria-label="${esc(inp.name)} level"></div>
-        <span class="dbv"></span>
+        <div class="vf">${SCALE}<div class="vmeter"><i></i><u></u></div><input type="range" class="fader" min="-60" max="12" step="0.5" aria-label="${esc(inp.name)} level"></div>
+        <button class="dbv" data-a="clip" title="Fader level. Red: the sound was too loud. Click to clear."></button>
         <span class="sbtns"><button class="cb" data-a="mute">Mute</button><button class="cb" data-a="solo" title="Solo: hear only soloed inputs">Solo</button><button class="cb" data-a="afv" title="Audio follows video: heard only while the input is on air">AFV</button><button class="cb" data-a="fx" title="Effects and bus routing: EQ, compressor, gate, delay">FX</button></span>
         <div class="routes">${['M', ...BUSES].map(b => `<button class="rb" data-bus="${b}" title="${b === 'M' ? 'Send to master' : 'Send to bus ' + b}">${b}</button>`).join('')}</div>`;
       host.append(s);
-      stripRefs.set(inp.id, { el: s, n: s.querySelector('.sn'), name: s.querySelector('.st'), mute: s.querySelector('[data-a=mute]'), solo: s.querySelector('[data-a=solo]'), fx: s.querySelector('[data-a=fx]'), afv: s.querySelector('[data-a=afv]'), meter: s.querySelector('.vmeter'), cover: s.querySelector('.vmeter i'), fader: s.querySelector('.fader'), db: s.querySelector('.dbv'), routes: [...s.querySelectorAll('[data-bus]')] });
+      stripRefs.set(inp.id, { el: s, n: s.querySelector('.sn'), name: s.querySelector('.st'), mute: s.querySelector('[data-a=mute]'), solo: s.querySelector('[data-a=solo]'), fx: s.querySelector('[data-a=fx]'), afv: s.querySelector('[data-a=afv]'), meter: s.querySelector('.vmeter'), cover: s.querySelector('.vmeter i'), peak: s.querySelector('.vmeter u'), fader: s.querySelector('.fader'), db: s.querySelector('.dbv'), routes: [...s.querySelectorAll('[data-bus]')] });
     }
   }
   for (const inp of list) {
@@ -371,8 +470,8 @@ function refreshMixer(tl) {
     r.name.textContent = inp.name; r.el.title = inp.name;
     r.el.classList.toggle('pgm', tl.pgm.has(inp.id));
     r.mute.className = 'cb' + (inp.audio.mute ? ' red' : '');
-    r.afv.className = 'cb' + (inp.audio.afv ? ' amber' : '');
-    r.solo.className = 'cb' + (inp.audio.solo ? ' amber' : '');
+    r.afv.className = 'cb' + (inp.audio.afv ? ' white' : '');
+    r.solo.className = 'cb' + (inp.audio.solo ? ' blue' : '');
     const a = inp.audio; r.fx.className = 'cb' + (a.eq.on || a.comp.on || a.gate.on || a.delay ? ' white' : '');
     r.routes.forEach(b => b.classList.toggle('on', inp.audio.buses.includes(b.dataset.bus)));
     if (document.activeElement !== r.fader) r.fader.value = inp.audio.db;
@@ -390,19 +489,20 @@ function refreshMixer(tl) {
     el.querySelector('.dbv').textContent = fmtDb(x.db);
     el.querySelector('[data-a=mute]').className = 'cb' + (x.mute ? ' red' : '');
   });
-  const fb = $('#mFtbA'); fb.className = 'cb' + (S.ftbAudio ? ' amber' : '');
+  const fb = $('#mFtbA'); fb.className = 'cb' + (S.ftbAudio ? ' white' : '');
 }
 export function updateMeters() {
   for (const [id, r] of stripRefs) {
     const ch = A.ch.get(id); const inp = getInput(id);
     const lv = ch ? ch.lv : 0;
-    r.cover.style.height = (100 - lv * 100).toFixed(1) + '%';
+    r.cover.style.height = (100 - lv * 100).toFixed(1) + '%'; hold(id, lv, r.peak, r.db);
     r.meter.classList.toggle('dim', !!inp && (inp.audio.mute || (inp.audio.afv && !tallyCache.pgm.has(id))));
   }
   $$('#busStrips .bstrip').forEach(el => { const x = A.bus.get(el.dataset.b); el.querySelector('.vmeter i').style.height = (100 - (x ? x.lv : 0) * 100).toFixed(1) + '%'; });
   for (const [id, r] of cardRefs) if (r.meter) { const ch = A.ch.get(id); r.meter.style.height = (100 - (ch ? ch.lv : 0) * 100).toFixed(1) + '%'; }
+  const pv = A.ch.get(S.pvw); $('#vmL').style.width = (100 - (pv ? pv.lv : 0) * 100).toFixed(1) + '%';
   $('#pmL').style.width = (100 - A.masterLv[0] * 100).toFixed(1) + '%'; $('#pmR').style.width = (100 - A.masterLv[1] * 100).toFixed(1) + '%';
-  if (M.l) { M.l.style.height = (100 - A.masterLv[0] * 100).toFixed(1) + '%'; M.r.style.height = (100 - A.masterLv[1] * 100).toFixed(1) + '%'; }
+  if (M.l) { M.l.style.height = (100 - A.masterLv[0] * 100).toFixed(1) + '%'; M.r.style.height = (100 - A.masterLv[1] * 100).toFixed(1) + '%'; hold('mL', A.masterLv[0], M.pl, null); hold('mR', A.masterLv[1], M.pr, null); M.db.classList.toggle('clip', holds.get('mL').clip || holds.get('mR').clip); }
 }
 
 /* ====================================================================== */
@@ -419,9 +519,12 @@ export function refreshUI() {
   const shown = S.next.bkgd ? pv : pg; $('#pvwNum').textContent = shown ? inputNum(shown.id) : '';
   $('#pvwName').textContent = S.next.bkgd ? (pv ? pv.name : '') : (pg ? pg.name + ' (overlay only)' : '');
   $('#osdTrans').textContent = `${STYLES[S.style]} ${S.rate.toFixed(2)}`;
+  const oa = S.ovl.map((o, i) => (o.onAir ? i + 1 : 0)).filter(Boolean), ob = $('#osdOvl'); ob.hidden = !oa.length; ob.textContent = 'Overlay ' + oa.join(' ');
+  $('#projName').textContent = S.project && S.project !== 'autosave' ? S.project : 'Untitled';
+  $('#undoBtn').disabled = !canUndo(); $('#redoBtn').disabled = !canRedo(); $('#mvBtn').classList.toggle('on', !!out.externalOpen('multi'));
   $$('#quickBtns .qk').forEach((b, i) => { const q = S.quick[i]; b.textContent = STYLES[q.style]; b.title = `${STYLES[q.style]}, ${(+q.rate).toFixed(2)} s (F${i + 1}). Right-click to change it.`; });
   const lit = (el, cls, on) => { el.className = el.className.replace(/\s(red|green|amber|white|blue|blink)\b/g, '') + (on ? ' ' + cls : ''); };
-  lit($('#midAuto'), 'red', !!S.trans);
+  lit($('#midAuto'), 'blue', !!S.trans);
   lit($('#recBtn'), 'red', S.rec.state === 'live');
   lit($('#mcBtn'), 'red', out.multiOn());
   $('#saveBtn').title = S.project && S.project !== 'autosave' ? `Save "${S.project}" (Ctrl+S)` : 'Save this project (Ctrl+S)';
@@ -443,22 +546,70 @@ export function refreshUI() {
   if (openRefresh) openRefresh();
 }
 let lastClock = '', fcount = 0;
-let sys = null;
-async function pollSys() { try { const r = await fetch('/api/sys'); sys = r.ok ? await r.json() : null; } catch (e) { sys = null; } }
+let sys = null, warnedAt = 0;
+async function pollSys() {
+  try { const r = await fetch('/api/sys'); sys = r.ok ? await r.json() : null; } catch (e) { sys = null; }
+  $('#projDirty').hidden = !unsaved(); sourceRate();
+  if (out.recording()) diskWarning(false);
+}
+function diskWarning(starting) {
+  if (!sys || sys.free == null || sys.free > (starting ? 5 : 2) || (!starting && Date.now() - warnedAt < 60000)) return;
+  warnedAt = Date.now(); toast(starting ? `Only ${sys.free} GB is free for recordings. That may fill up during a long show.` : `The disk is almost full: ${sys.free} GB left. Stop the recording or free some space.`, 9000);
+}
+/* what the Preview source really delivers; the frame rate of a playing file is measured */
+let measured = { id: null, n: 0, t: 0, fps: 0 };
+function sourceRate() {
+  const i = getInput(S.pvw), v = videoEl(i), now = performance.now(), n = v && v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality().totalVideoFrames : 0;
+  measured = { id: S.pvw, n, t: now, fps: v && !v.paused && measured.id === S.pvw && n > measured.n ? Math.round((n - measured.n) * 1000 / (now - measured.t)) : 0 };
+  const info = $('#pvwInfo'); if (!i) { info.textContent = 'Nothing in Preview'; return; }
+  const el = i.rt.el, w = el && (el.videoWidth || el.naturalWidth || el.width), h = el && (el.videoHeight || el.naturalHeight || el.height), live = ['camera', 'screen', 'guest', 'netstream', 'web'].includes(i.type);
+  const st = i.rt.status ? `<span class="bad">${esc(i.rt.status)}</span>` : live ? (el ? '<span class="good">Connected</span>' : 'Not connected') : v ? (v.paused ? 'Paused' : 'Playing') : 'Ready';
+  info.innerHTML = [TYPES[i.type], w && h ? `${w} × ${h}` : i.type.startsWith('audio') ? 'No picture' : `Drawn at ${S.W} × ${S.H}`, measured.fps ? measured.fps + ' fps' : '', st].filter(Boolean).join(' &nbsp; ');
+}
+const NA = 'N/A', gb = n => (n == null ? NA : (n >= 10 ? Math.round(n) : n.toFixed(1)) + ' GB');
+let perf = { fps: 0, ms: 0 };
+const outBusy = () => out.recording() || out.streaming() || S.stream.state === 'starting';
+const lost = () => (out.ENG.users && Date.now() - out.ENG.at < 5000 ? out.ENG.lost : null);
+const encoder = () => (!outBusy() ? 'Idle' : out.ENG.users ? 'Graphics chip' : 'Browser');
+const rate = () => { const k = S.stream.state === 'live' && S.stream.stats && parseFloat(S.stream.stats.bitrate); return k ? (k / 1000).toFixed(1) + ' Mbps' : NA; };
+/* [name, value, short name for the status line, state] */
+function readings() {
+  const y = sys || {}, g = y.gpu || {}, late = perf.fps && perf.fps < S.fps * 0.85, l = lost();
+  return [
+    ['Output', `${S.W} × ${S.H}, ${S.fps} fps`, '', ''], ['Frame rate', `${perf.fps} of ${S.fps} fps`, 'FPS', late ? 'warn' : ''], ['Render time', perf.ms.toFixed(1) + ' ms', 'Render', perf.ms > 1000 / S.fps ? 'warn' : ''],
+    ['Pictures repeated or skipped', l == null ? NA : String(l), 'Dropped', l > S.fps * 2 ? 'warn' : ''], ['CPU, whole computer', y.cpu == null ? NA : y.cpu + '%', 'CPU', y.cpu > 90 ? 'warn' : ''], ['Graphics chip', g.use == null ? NA : g.use + '%', 'GPU', g.use > 92 ? 'warn' : ''],
+    ['Graphics memory in use', gb(g.mem), 'GPU mem', ''], ['Memory in use', y.ram ? `${y.ram.used.toFixed(1)} of ${y.ram.total.toFixed(1)} GB` : NA, 'RAM', y.ram && y.ram.used / y.ram.total > 0.93 ? 'warn' : ''],
+    ['Encoder', encoder(), 'Encoder', ''], ['Stream', rate(), 'Stream', ''], ['Disk writing', g.disk == null ? NA : g.disk.toFixed(1) + ' MB/s', '', ''], ['Free for recordings', gb(y.free), 'Free', y.free != null && y.free < 5 ? 'warn' : ''],
+    ['Sound', A.ctx ? (A.ctx.state === 'running' ? 'Running' : 'Paused') + `, ${A.ctx.sampleRate / 1000} kHz` : NA, '', A.ctx && A.ctx.state !== 'running' ? 'warn' : ''], ['Sound buffer', A.ctx ? Math.round(((A.ctx.baseLatency || 0) + (A.ctx.outputLatency || 0)) * 1000) + ' ms' : NA, '', ''],
+    ['Video engine', out.ENG.info && out.ENG.info.ok ? (out.ENG.bad ? 'Stopped' : 'Connected') : NA, 'Engine', out.ENG.bad ? 'bad' : ''], ['Server', NET.status === 'open' ? 'Connected' : 'Offline', '', NET.status === 'open' ? '' : 'bad']
+  ];
+}
+function detailsDialog() {
+  const d = dlg('perfDlg', 'wide'), y = () => sys || {};
+  d.innerHTML = `<h2>Performance</h2><div class="lcd"><div class="dgrid" id="dgRows"></div>
+    <p class="hint">N/A means this computer or this moment gives no reading. Pictures repeated or skipped are counted while the C++ engine records or streams.</p>
+    <label class="lf">Pictures on this screen <select id="dgMode">${Object.entries(out.MODES).map(([k, v]) => opt(k, v[0], k === out.screenMode())).join('')}</select></label>
+    <p class="hint">Performance refreshes the tiles and monitors less often, which helps slower computers. What viewers get doesn't change.</p></div><div class="row-end"><button class="k" id="dgClose">Close</button></div>`;
+  $('#dgMode', d).addEventListener('change', e => out.setScreenMode(e.target.value)); $('#dgClose', d).addEventListener('click', () => d.close());
+  let last = ''; openRefresh = () => {
+    const g = y().gpu || {}, more = [['Processor', y().cpuName || NA], ['Graphics', (out.ENG.info && out.ENG.info.gpu) || g.name || NA], ['Encodes up to', out.ENG.info && out.ENG.info.ok ? (out.ENG.info.max === 2160 ? '4K' : out.ENG.info.max + ' lines') : NA], ['FFmpeg', NET.info && NET.info.ffmpeg ? 'Found' : NA]];
+    const h = [...readings(), ...more].map(r => `<div class="${r[3] || ''}"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join(''); if (h !== last) { last = h; $('#dgRows', d).innerHTML = h; }
+  };
+  openRefresh(); d.showModal();
+}
 export function frameUI(fps, ms = 0) {
   frameControls(replayBuffered());
   if (++fcount % 4) return;
   const d = new Date();
   const c = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+  $('#pgmTc').textContent = `${c}:${String(Math.floor(d.getMilliseconds() * S.fps / 1000)).padStart(2, '0')}`;
   if (c !== lastClock) {
-    lastClock = c; $('#clock').textContent = c;
-    const slow = fps && fps < S.fps * 0.85;
-    $('#chipFps').innerHTML = `<span class="size" title="Output ${S.W} × ${S.H}">${S.H}p${S.fps}</span><span class="${slow ? 'warn' : ''}"><b>FPS:</b> ${fps}</span><span><b>Render Time:</b> ${ms.toFixed(1)} ms</span>` +
-      (sys ? `<span class="${sys.cpu > 90 ? 'warn' : ''}"><b>Computer CPU:</b> ${sys.cpu}%</span><span><b>Free disk:</b> ${sys.free == null ? '--' : sys.free + ' GB'}</span>` : '');
+    lastClock = c; $('#clock').textContent = c; perf = { fps, ms };
+    $('#chipFps').innerHTML = `<span><b>${S.H}p${S.fps}</b></span>` + readings().filter(r => r[2] && r[1] !== NA && !(r[2] === 'Encoder' && !outBusy())).map(r => `<span class="${r[3]}">${r[2]} <b>${esc(r[2] === 'FPS' ? String(fps) : r[2] === 'RAM' ? Math.round(sys.ram.used / sys.ram.total * 100) + '%' : r[1])}</b></span>`).join('');
     if (S.rec.state === 'live') { const s = fmtTime((Date.now() - S.rec.t0) / 1000, true); $('#osdRec').textContent = 'REC ' + s; $('#recBtn').textContent = 'Rec ' + s; }
     else $('#recBtn').textContent = 'Record';
     if (S.stream.state === 'live' || S.stream.state === 'starting') { const s = fmtTime((Date.now() - S.stream.t0) / 1000, true); $('#osdLive').textContent = 'LIVE ' + s; $('#streamBtn').textContent = (S.stream.state === 'live' ? 'Live ' : 'Connecting ') + s; }
-    else $('#streamBtn').textContent = 'Stream';
+    else $('#streamBtn').textContent = S.stream.state === 'error' ? 'Stream failed' : 'Stream';
   }
   for (const inp of S.inputs) {
     const r = cardRefs.get(inp.id); if (!r || !r.prog) continue;
@@ -490,7 +641,7 @@ const inputOpts = (cur, filter = () => true, none = 'None') => opt('', none, !cu
 async function mediaLibrary() { try { const r = await fetch('/api/media'); return r.ok ? r.json() : []; } catch (e) { return []; } }
 
 /* ---------- add input ---------- */
-export function addDialog() { openAdd(dlg('addDlg', 'xwide'), H, editInput); }
+export function addDialog(id = null) { replacing = id; const d = dlg('addDlg', 'xwide'); openAdd(d, H, editInput); if (id && getInput(id)) $('h2', d).textContent = `Replace input ${inputNum(id)}, ${getInput(id).name}`; }
 
 /* ---------- input editor ---------- */
 let editTab = 'src'; // the tab that was open last, so going from input to input stays on it
@@ -1064,12 +1215,10 @@ export async function editInput(inp, isNew, tab) {
   $('#fCancel', d).addEventListener('click', () => d.close());
   if (!isNew) {
     $('#fDel', d).addEventListener('click', () => {
-      if (!confirm(`Delete input ${inputNum(inp.id)} "${inp.name}"?`)) return;
-      d.close(); H.removeInput(inp);
+      const n = S.inputs.length; removeAsk(inp); if (S.inputs.length < n) d.close();
     });
     $('#fDup', d).addEventListener('click', () => {
-      const copyIn = newInput(inp.type, JSON.parse(JSON.stringify(Object.assign({}, inp, { rt: undefined, id: undefined, name: inp.name + ' copy' }))));
-      d.close(); H.addInput(copyIn);
+      d.close(); duplicate(inp);
     });
   }
   d.querySelector('form').addEventListener('submit', async e => {
@@ -1331,6 +1480,42 @@ function streamDialog(loaded = '') {
 }
 
 /* ---------- automation: scripts and shortcuts ---------- */
+/* ---------- every command, with a search; adds one as a shortcut ---------- */
+const finder = () => `<div class="keytools"><input type="search" id="cfFind" placeholder="Find a command, for example overlay or record" aria-label="Find a command"><select id="cfFn" aria-label="Command"></select><select id="cfIn" aria-label="Input">${S.inputs.map((i, k) => opt(k + 1, `${k + 1}: ${i.name}`)).join('')}</select><input type="text" id="cfVal" placeholder="Value" aria-label="Value" style="flex:0 1 90px"><button class="lbtn on" id="cfAdd">Add as shortcut</button></div>`;
+function bindFinder(d, draw) {
+  const q = $('#cfFind', d), sel = $('#cfFn', d), i = $('#cfIn', d), v = $('#cfVal', d);
+  const cur = () => COMMANDS.find(c => c.fn === sel.value), need = () => { const c = cur(); i.hidden = !c || !c.needs.includes('I'); v.hidden = !c || !/[VC]/.test(c.needs); v.placeholder = c && c.needs.includes('C') ? 'Overlay 1-8' : 'Value'; $('#cfAdd', d).disabled = !c; };
+  const list = () => {
+    const w = q.value.trim().toLowerCase().split(/\s+/), f = COMMANDS.filter(c => w.every(x => `${c.fn} ${c.label} ${c.group}`.toLowerCase().includes(x)));
+    sel.innerHTML = [...new Set(f.map(c => c.group))].map(g => `<optgroup label="${g}">${f.filter(c => c.group === g).map(c => opt(c.fn, c.label)).join('')}</optgroup>`).join('') || '<option value="">Nothing found</option>'; need();
+  };
+  q.addEventListener('input', list); sel.addEventListener('change', need); list();
+  $('#cfAdd', d).addEventListener('click', () => {
+    const c = cur(), over = c.needs.includes('C');
+    S.shortcuts.push({ id: Date.now().toString(36), label: c.label.slice(0, 24), key: '', midi: '', action: lineFor(c, { input: over ? '' : i.value, value: over ? '' : v.value.trim(), channel: over ? parseInt(v.value, 10) || 1 : '' }), remote: false });
+    changed(); draw(); const l = d.querySelector('.alist'); l.lastElementChild.scrollIntoView({ block: 'nearest' }); l.lastElementChild.querySelector('[data-learn=key]').focus();
+  });
+}
+/* ---------- the built-in keys ---------- */
+let keyFind = '';
+const stdKeys = () => `<p class="hint">These keys work in every project on this computer. Click a key to change it. A shortcut of yours with the same key runs instead.</p>
+  <div class="keytools"><input type="search" id="kFind" placeholder="Find an action" aria-label="Find an action" value="${esc(keyFind)}"><select id="kSet" aria-label="Use a set of keys"><option value="">Use a set of keys</option>${Object.entries(PRESETS).map(([k, p]) => opt(k, p[0])).join('')}</select><button class="lbtn" id="kExp">Export</button><label class="lbtn" style="display:inline-flex;align-items:center">Import<input type="file" id="kImp" accept=".json" hidden></label></div>
+  <div class="keylist">${KEYS.map(k => { const now = keyOf(k), c = clashes(now, k.id); return `<div data-id="${k.id}" data-q="${esc((k.label + ' ' + k.group + ' ' + showKey(now)).toLowerCase())}"><span>${esc(k.label)}${c.length ? `<small>Also: ${esc(c.join(', '))}</small>` : ''}</span><button class="lbtn${c.length ? ' bad' : ''}" data-key>${esc(showKey(now) || 'No key')}</button><button class="lbtn" data-test>Test</button><button class="lbtn" data-def ${now === k.key ? 'disabled' : ''}>Default</button></div>`; }).join('')}</div>
+  <p class="hint" id="aLearn">Always the same: Ctrl + S saves, Ctrl + Shift + S saves under a new name, Ctrl + Z and Ctrl + Y undo and redo.</p>`;
+function bindStd(d, draw) {
+  const show = () => { keyFind = $('#kFind', d).value; const w = keyFind.trim().toLowerCase(); d.querySelectorAll('.keylist>div').forEach(r => r.classList.toggle('hidden', !r.dataset.q.includes(w))); };
+  const again = () => { const y = $('.keylist', d).scrollTop; draw(); $('.keylist', d).scrollTop = y; };
+  $('#kFind', d).addEventListener('input', show); show();
+  $('#kSet', d).addEventListener('change', e => { const p = e.target.value; if (p && (!customised() || confirm('Use this set? The studio keys you changed go back to the set. Your own shortcuts stay as they are.'))) usePreset(p); again(); });
+  $('#kExp', d).addEventListener('click', () => download(new Blob([JSON.stringify(exportKeys(), null, 1)], { type: 'application/json' }), 'tally-keys.json'));
+  $('#kImp', d).addEventListener('change', async e => { try { const n = importKeys(JSON.parse(await e.target.files[0].text())); changed(); toast(`Keys imported${n ? `, with ${n} of your own shortcuts` : ''}.`); } catch (x) { toast('Could not import: ' + x.message); } again(); });
+  d.querySelectorAll('.keylist>div').forEach(r => {
+    const k = KEYS.find(x => x.id === r.dataset.id);
+    r.querySelector('[data-key]').addEventListener('click', e => { e.target.textContent = 'Press a key…'; $('#aLearn', d).textContent = 'Esc keeps the key as it is. Delete leaves the action without a key.'; auto.learnNext(x => { if (x.key === 'Delete') setKey(k.id, ''); else if (x.key && x.key !== 'Escape') setKey(k.id, x.key); again(); }); });
+    r.querySelector('[data-test]').addEventListener('click', () => { if (k.ui) { d.close(); uiAction(k.ui); } else k.run(); });
+    r.querySelector('[data-def]').addEventListener('click', () => { setKey(k.id, k.key); again(); });
+  });
+}
 function automationDialog() {
   const d = dlg('autoDlg', 'wide');
   let tab = d._tab || 'scripts';
@@ -1342,20 +1527,23 @@ function automationDialog() {
       <textarea data-f="text" rows="5" spellcheck="false" aria-label="Script">${esc(s.text)}</textarea></div>`).join('') || '<p class="hint">No scripts yet.</p>';
     const keys = S.shortcuts.map((s, k) => `<div class="arow" data-k="${k}">
       <div class="arow-h"><input type="text" data-f="label" value="${esc(s.label || '')}" placeholder="Button label" maxlength="24" aria-label="Label">
-      <button class="lbtn" data-learn="key" title="Press, then press a key">${esc(s.key ? s.key.replace(/Key|Digit/g, '') : 'Key…')}</button>
+      <button class="lbtn" data-learn="key" title="Press, then press a key">${esc(s.key ? showKey(s.key) : 'Key…')}</button>
       <button class="lbtn" data-learn="midi" title="Press, then move a MIDI control">${esc(s.midi || 'MIDI…')}</button>
       <label class="lchk" title="Show on the phone controller"><input type="checkbox" data-f="remote" ${s.remote ? 'checked' : ''}> Remote</label>
-      <button class="lbtn" data-run>Run</button><button class="lbtn danger" data-del aria-label="Delete shortcut">✕</button></div>
-      <textarea data-f="action" rows="2" spellcheck="false" placeholder="Cut" aria-label="Actions">${esc(s.action || '')}</textarea></div>`).join('') || '<p class="hint">No shortcuts yet.</p>';
+      <button class="lbtn" data-run title="Test: runs it now">Test</button><button class="lbtn danger" data-del aria-label="Delete shortcut">✕</button></div>
+      <textarea data-f="action" rows="2" spellcheck="false" placeholder="Cut" aria-label="Actions">${esc(s.action || '')}</textarea>${s.key && clashes(s.key, s.id).length ? `<p class="hint warnline">The same key: ${esc(clashes(s.key, s.id).join(', '))}. This shortcut runs instead.</p>` : ''}</div>`).join('') || '<p class="hint">No shortcuts yet.</p>';
     d.innerHTML = `<h2>Automation</h2><div class="lcd">
-      <div class="lbtns"><button class="lbtn${tab === 'scripts' ? ' on' : ''}" data-tab="scripts">Scripts</button><button class="lbtn${tab === 'keys' ? ' on' : ''}" data-tab="keys">Shortcuts and MIDI</button></div>
-      ${tab === 'scripts' ? `<p class="hint">A script runs functions in order, one per line, the same names as the HTTP API. <code>Wait 1000</code> pauses for a second, <code>Loop</code> starts again from the top. Start one with ScriptStart Value=name from a trigger, a shortcut, the remote or the API.</p>
+      <div class="lbtns"><button class="lbtn${tab === 'scripts' ? ' on' : ''}" data-tab="scripts">Scripts</button><button class="lbtn${tab === 'keys' ? ' on' : ''}" data-tab="keys">Your shortcuts and MIDI</button><button class="lbtn${tab === 'std' ? ' on' : ''}" data-tab="std">Studio keys</button></div>
+      ${tab === 'std' ? stdKeys() : tab === 'scripts' ? `<p class="hint">A script runs functions in order, one per line, the same names as the HTTP API. <code>Wait 1000</code> pauses for a second, <code>Loop</code> starts again from the top. Start one with ScriptStart Value=name from a trigger, a shortcut, the remote or the API.</p>
         <div class="alist">${scripts}</div><div class="lbtns"><button class="lbtn" id="aAdd">New script</button><button class="lbtn" id="aStopAll">Stop all</button></div>`
       : `<p class="hint">Give any key, key combination or MIDI note, fader or knob its own actions. With MIDI, {value} is 0–127, {value01} is 0–1 and {db} maps a fader to −60…+12 dB, for example <code>SetVolume Input=1 Value={db}</code>. Shortcuts marked Remote show up as buttons on the phone controller.</p>
+        ${finder()}
         <div class="alist">${keys}</div><div class="lbtns"><button class="lbtn" id="aAdd">New shortcut</button><button class="lbtn${S.midiOn ? ' on' : ''}" id="aMidi">${S.midiOn ? auto.midiState() : 'Turn on MIDI'}</button><span class="hint" id="aLearn"></span></div>`}
     </div><div class="row-end"><button class="k" id="aClose">Close</button></div>`;
     d.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; draw(); }));
     $('#aClose', d).addEventListener('click', () => d.close());
+    if (tab === 'std') { bindStd(d, draw); return; }
+    if (tab === 'keys') bindFinder(d, draw);
     const list = tab === 'scripts' ? S.scripts : S.shortcuts;
     $('#aAdd', d).addEventListener('click', () => {
       if (tab === 'scripts') { let n = S.scripts.length + 1; while (S.scripts.some(s => s.name === 'Script ' + n)) n++; S.scripts.push({ name: 'Script ' + n, text: 'Cut\nWait 2000\nCut' }); }
@@ -1485,13 +1673,15 @@ function settingsDialog() {
     <p class="hint">Stop streaming and recording before changing the output size or frame rate. 4K needs a computer with a recent graphics chip and a fast disk; an hour of 4K recording takes about 18 GB.</p>
     <label class="lf">Video engine <select id="xEng">${opt('on', 'Graphics chip (C++ engine)', out.engineWanted())}${opt('off', "Browser encoder", !out.engineWanted())}</select></label>
     <p class="hint" id="xEngS">${E.info && E.info.ok ? `${esc(E.info.gpu)}: up to ${E.info.max === 2160 ? '4K' : E.info.max + ' lines'}.${E.bad ? ' It stopped earlier: ' + esc(E.bad) + ' Choose it again to retry.' : ''}` : NET.info && NET.info.engine ? 'Not available on this computer: ' + esc(NET.info.engine.why || '') : 'The C++ engine comes with the Tally Studio desktop app.'}</p>
+    <label class="lf">Pictures on this screen <select id="xMode">${Object.entries(out.MODES).map(([k, v]) => opt(k, v[0], k === out.screenMode())).join('')}</select></label>
+    <label class="lf">Ask before stopping <select id="xAsk">${opts({ stream: 'A stream', both: 'A stream or a recording', none: 'Never' }, askStop())}</select></label>
     <div class="sec"><p class="sectitle">Server</p><div class="sstat">${NET.info ? `FFmpeg: ${NET.info.ffmpeg ? 'found' : 'not found'}\nHTTPS for guests: ${NET.info.httpsPort ? 'port ' + NET.info.httpsPort : 'off'}\nRemote PIN: ${NET.info.pin ? 'on' : 'off (set "pin" in config.json)'}` : 'Offline. Start the server with start.bat.'}</div></div>
   </div><div class="row-end"><button class="k" id="xClose">Close</button><button class="k green" id="xApply">Apply</button></div>`;
   $('#xClose', d).addEventListener('click', () => d.close());
   $('#xApply', d).addEventListener('click', () => {
     const [w, h] = $('#xRes', d).value.split('x').map(Number), f = +$('#xFps', d).value;
     if ((w !== S.W || h !== S.H || f !== S.fps) && (out.recording() || out.streaming())) { toast('Stop streaming and recording first.'); return; }
-    out.setEngineWanted($('#xEng', d).value === 'on'); H.setResolution(w, h, f); d.close();
+    out.setEngineWanted($('#xEng', d).value === 'on'); out.setScreenMode($('#xMode', d).value); localStorage.setItem('tally-ask-stop', $('#xAsk', d).value); H.setResolution(w, h, f); d.close();
   });
   d.showModal();
 }
@@ -1502,6 +1692,17 @@ async function newProject() {
   if (!confirm('Start an empty project? The current setup is replaced. Save it first if you want to keep it.')) return;
   await load({ inputs: [], settings: { W: S.W, H: S.H, fps: S.fps } }); S.project = 'autosave'; changed();
 }
+async function openProject(name) {
+  if (out.recording() || out.streaming()) { toast('Stop recording and streaming first.'); return false; }
+  if (!confirm(unsaved() ? `Open "${name}"? This project has changes that are not saved. They will be lost.` : `Open "${name}"? It replaces the current setup.`)) return false;
+  const data = await fetchProject(name); if (!data) throw new Error('Could not read that project.');
+  await load(data); S.project = name; changed(); toast('Opened ' + name); return true;
+}
+async function recentMenu(btn) {
+  const l = (await listProjects()).filter(n => n !== 'autosave').slice(0, 10);
+  popMenu(btn, l.length ? l.map(n => [n, n === S.project ? null : () => openProject(n).catch(e => toast(e.message))]) : [['No saved projects yet', null]]);
+}
+async function saveAs() { await projectDialog(); const n = $('#pName'); n.focus(); n.select(); }
 async function saveCurrent() {
   if (!S.project || S.project === 'autosave') { projectDialog(); return; }
   try { await saveProject(S.project); toast('Saved ' + S.project); } catch (e) { toast('Could not save: ' + (e.message || e)); }
@@ -1552,9 +1753,7 @@ async function projectDialog() {
     const list = (await listProjects()).filter(n => n !== 'autosave');
     $('#pList', d).innerHTML = list.map(n => `<div><span>${esc(n)}</span><button class="lbtn" data-load="${esc(n)}">Load</button><button class="lbtn danger" data-del="${esc(n)}">Delete</button></div>`).join('') || '<span class="hint">No saved projects yet.</span>';
     d.querySelectorAll('[data-load]').forEach(b => b.addEventListener('click', () => busy(async () => {
-      if (!confirm(`Load "${b.dataset.load}"? The current setup is replaced (it stays in autosave until something changes).`)) return;
-      const data = await fetchProject(b.dataset.load); if (!data) throw new Error('Could not read that project.');
-      d.close(); await load(data); S.project = b.dataset.load; toast('Loaded ' + b.dataset.load);
+      if (await openProject(b.dataset.load)) d.close();
     })));
     d.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => busy(async () => {
       if (!confirm(`Delete the saved project "${b.dataset.del}"? This can't be undone.`)) return;
@@ -1563,7 +1762,8 @@ async function projectDialog() {
   };
   $('#pSave', d).addEventListener('click', () => busy(async () => {
     const n = $('#pName', d).value.trim(); if (!n) { toast('Type a name first.'); return; }
-    await saveProject(n); toast('Saved ' + n); fill();
+    if (n !== S.project && (await listProjects()).some(x => x.toLowerCase() === n.toLowerCase()) && !confirm(`Replace the saved project "${n}"?`)) return;
+    await saveProject(n); changed(); toast('Saved ' + n); fill();
   }));
   $('#pDemo', d).addEventListener('click', () => busy(async () => { if (!confirm('Start a new demo project? The current setup is replaced.')) return; d.close(); await load(demoProject()); S.project = 'autosave'; }));
   $('#pEmpty', d).addEventListener('click', () => busy(async () => { if (!confirm('Start an empty project? The current setup is replaced.')) return; d.close(); await load({ inputs: [], settings: { W: S.W, H: S.H, fps: S.fps } }); S.project = 'autosave'; }));
@@ -1609,21 +1809,10 @@ function helpDialog() {
   const d = dlg('helpDlg', 'wide');
   const fns = Object.keys(FUNCTIONS).sort();
   d.innerHTML = `<h2>Shortcuts</h2>
-  <table class="kb">
-    <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Preview input 1–9</td></tr>
-    <tr><td><kbd>Shift</kbd> + <kbd>1</kbd>–<kbd>9</kbd></td><td>Cut an input straight to program</td></tr>
-    <tr><td><kbd>Space</kbd> / <kbd>Enter</kbd></td><td>Cut / Auto transition</td></tr>
-    <tr><td><kbd>F1</kbd>–<kbd>F4</kbd></td><td>Quick transitions, left to right</td></tr>
-    <tr><td><kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> <kbd>Y</kbd></td><td>Toggle overlays 1–4 (with Shift: cut)</td></tr>
-    <tr><td><kbd>T</kbd></td><td>Include overlay 1 in the next transition</td></tr>
-    <tr><td><kbd>B</kbd></td><td>Fade to black</td></tr>
-    <tr><td><kbd>R</kbd></td><td>Start or stop recording</td></tr>
-    <tr><td><kbd>M</kbd> / <kbd>P</kbd> / <kbd>L</kbd></td><td>Replay: mark last clip / play 100% / back to live</td></tr>
-    <tr><td><kbd>C</kbd></td><td>Open the canvas to edit titles, scenes, framing and overlays</td></tr>
-    <tr><td><kbd>D</kbd></td><td>Draw on program (<kbd>Ctrl</kbd> + <kbd>Z</kbd> undo, <kbd>Delete</kbd> clear, <kbd>Esc</kbd> done)</td></tr>
-    <tr><td><kbd>F</kbd> / <kbd>X</kbd></td><td>Full-screen program / external output window</td></tr>
-    <tr><td><kbd>A</kbd></td><td>Add input</td></tr>
+  <table class="kb">${KEYS.filter(k => keyOf(k)).map(k => `<tr><td><kbd>${esc(showKey(keyOf(k)))}</kbd></td><td>${esc(k.label)}</td></tr>`).join('')}
+    <tr><td><kbd>Ctrl + Z</kbd> <kbd>Ctrl + Y</kbd></td><td>Undo and redo changes to the setup. Switching is never undone.</td></tr><tr><td><kbd>Ctrl + S</kbd></td><td>Save</td></tr>
   </table>
+  <p>Change any key under Automate, Studio keys. Click an input to put it in Preview; double-click it for its settings.</p>
   <p>Drag the T-bar and faders, or focus them and use the arrow keys. Double-click a fader to reset it to 0 dB. Right-click an input to fold it to a thin strip, and again to open it; its cog opens the settings. Shift-click an overlay number on an input to cut it on without a fade.</p>
   <h2>HTTP function API</h2>
   <p>Call <code>http://this-computer:${location.port}/api/?Function=Name&amp;Input=3&amp;Value=…</code>. Inputs can be a number, a name or an id. <code>/api/state</code> returns the full state as JSON and <code>/api/tally</code> returns which inputs are on program and preview, which suits DIY tally lights.</p>

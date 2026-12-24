@@ -2,22 +2,23 @@
 import { S, getInput, newInput, BANK } from './state.js';
 import { $, bus, changed, toast } from './util.js';
 import { setup, resize, renderProgram, renderPreview, showProgram, renderVertical, R } from './render.js';
-import { step, ensureBusValid, cut, auto, quick, setPreview, setProgram, ovlToggle, toggleFtb, toggleNext, replayMark, replayPlay, replayLive } from './switcher.js';
+import { step, ensureBusValid } from './switcher.js';
 import { updateGains, updateLevels, ensureAudio, dropMinus } from './audio.js';
 import { activate, teardown, onGesture } from './media.js';
-import { buildUI, refreshUI, frameUI, renderThumbs, updateMeters, addDialog, askBeforeClose } from './ui.js';
+import { buildUI, refreshUI, frameUI, renderThumbs, updateMeters, uiAction, askBeforeClose } from './ui.js';
 import { startNet, onAddInput, kickGuest } from './net.js';
-import { toggleRecord, openExternal, programStream, resetProgramStream, frameMulti, frameRecord, outputCanvas, onScreen, videoTracks, warmEncoder } from './outputs.js';
+import { programStream, resetProgramStream, frameMulti, frameRecord, outputCanvas, onScreen, videoTracks, warmEncoder } from './outputs.js';
 import { load, demoProject, fetchProject, startAutosave, onResolution, cleanBeforeReload, restoreClean } from './project.js';
 import { exec } from './commands.js';
 import { openScopes, toggleScopes } from './scopes.js';
 import { renderMultiview, multiviewStream } from './multiview.js';
 import { bindExec, checkTriggers, shortcutForKey, runShortcut, learnKey, enableMidi } from './automation.js';
+import { keyFor } from './keys.js';
+import { startHistory } from './history.js';
 import { vertical } from './render.js';
 import { photosTick } from './photos.js';
 import { delayTick } from './delay.js';
 import { replayCapture } from './replay.js';
-import { drawMode } from './telestrator.js';
 
 /* ---------- inputs ---------- */
 async function addInput(inp, { activated = false } = {}) {
@@ -34,6 +35,16 @@ function removeInput(inp) {
   dropMinus(inp.id);
   S.inputs = S.inputs.filter(i => i.id !== inp.id);
   ensureBusValid();
+  changed();
+}
+// another source in the place of an input: its number, category, sound settings, overlays and automation stay
+async function replaceInput(id, inp) {
+  const k = S.inputs.findIndex(i => i.id === id), old = S.inputs[k]; if (!old) return addInput(inp);
+  if (old.type === 'guest') kickGuest(old);
+  teardown(old); dropMinus(old.id);
+  Object.assign(inp, { id: old.id, tag: old.tag, folded: old.folded, go: old.go, triggers: old.triggers, audio: old.audio });
+  S.inputs[k] = inp; changed();
+  try { await activate(inp, { gesture: true }); } catch (e) { toast(`${inp.name}: ${inp.rt.status}`); }
   changed();
 }
 function setResolution(w, h, fps) {
@@ -61,7 +72,7 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 
 /* ---------- build ---------- */
 setup($('#pgm'), $('#pvw'), outputCanvas());
-buildUI({ addInput, removeInput, openClean, setResolution, openScopes });
+buildUI({ addInput, replaceInput, removeInput, openClean: () => (cleanOn ? closeClean() : openClean()), setResolution, openScopes });
 onAddInput(inp => addInput(inp, { activated: true }));
 onResolution(setResolution);
 bus.on('change', refreshUI);
@@ -98,36 +109,13 @@ document.addEventListener('keydown', e => {
   if (document.querySelector('dialog[open]')) return;
   const tag = (e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+  if (cleanOn && e.key === 'Escape') { closeClean(); return; }
   const sc = shortcutForKey(e);
   if (sc) { e.preventDefault(); if (!e.repeat) runShortcut(sc); return; }
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (cleanOn && e.key === 'Escape') { closeClean(); return; }
-  const m = /^Digit([1-9])$/.exec(e.code);
-  if (m) { e.preventDefault(); const i = S.inputs[+m[1] - 1]; if (i) e.shiftKey ? setProgram(i.id) : setPreview(i.id); return; }
-  const fk = /^F([1-4])$/.exec(e.key);
-  if (fk) { e.preventDefault(); quick(+fk[1] - 1); return; }
-  const onBtn = tag === 'button' || e.target.getAttribute('role') === 'slider';
-  switch (e.key.toLowerCase()) {
-    case ' ': if (onBtn) return; e.preventDefault(); cut(); break;
-    case 'enter': if (onBtn) return; e.preventDefault(); auto(); break;
-    case 'q': ovlToggle(0, null, e.shiftKey); break;
-    case 'w': ovlToggle(1, null, e.shiftKey); break;
-    case 'e': ovlToggle(2, null, e.shiftKey); break;
-    case 'y': ovlToggle(3, null, e.shiftKey); break;
-    case 't': toggleNext('key'); break;
-    case 'b': toggleFtb(); break;
-    case 'r': toggleRecord(); break;
-    case 'm': replayMark(S.replay.lastMark); break;
-    case 'p': replayPlay(1); break;
-    case 'l': replayLive(); break;
-    case 'f': cleanOn ? closeClean() : openClean(); break;
-    case 'x': openExternal(); break;
-    case 'a': addDialog(); break;
-    case 'c': $('#canvasBtn').click(); break;
-    case 'd': drawMode(); break;
-    case '?': $('#helpBtn').click(); break;
-    default: return;
-  }
+  const k = keyFor(e); if (!k) return;
+  if ((e.code === 'Space' || e.code === 'Enter') && !e.ctrlKey && !e.shiftKey && (tag === 'button' || e.target.getAttribute('role') === 'slider')) return;
+  e.preventDefault(); if (e.repeat && !/^(pvw|pgm)/.test(k.id)) return;
+  if (k.ui) uiAction(k.ui); else k.run();
 });
 
 /* ---------- render loop (a worker timer keeps running when the tab is in the background) ---------- */
@@ -175,7 +163,7 @@ timer.onmessage = tick;
   try { await load(data && Array.isArray(data.inputs) ? data : demoProject(), { quiet: false }); }
   catch (e) { console.error(e); await load(demoProject()); }
   restoreClean(before);
-  startAutosave();
+  startAutosave(); startHistory();
   bindExec(exec);
   if (S.midiOn) enableMidi();
   timer.postMessage(1000 / S.fps);
