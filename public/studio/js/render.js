@@ -1,5 +1,6 @@
 // Compositing: sources, titles, scenes, chroma key, transitions, overlays, replay buffer.
 import { S, getInput, sceneRects, TYPES, videoEl } from './state.js';
+import { drawSet } from './vset.js';
 import { mk, clamp, pad, hexToRgb } from './util.js';
 import { level } from './audio.js';
 import { drawDesign, tickerPx } from './design.js';
@@ -364,6 +365,7 @@ export function drawSource(ctx, inp, x, y, w, h, t, depth = 0, raw = false) {
     case 'clock': drawClock(ctx, inp, x, y, w, h, t); return;
     case 'title': drawTitle(ctx, inp, x, y, w, h, t); return;
     case 'scene': drawSceneInput(ctx, inp, x, y, w, h, t, depth); return;
+    case 'vset': if (inp.rt.status) placeholder(ctx, inp, x, y, w, h); else drawSet(ctx, inp, x, y, w, h, t, depth, drawSource, R.ui); return;
     case 'replay': drawReplay(ctx, inp, x, y, w, h); return;
     case 'black': ctx.fillStyle = '#000'; ctx.fillRect(x, y, w, h); return;
     case 'audio': case 'audiofile': {

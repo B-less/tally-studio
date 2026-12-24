@@ -4,7 +4,7 @@ export const TYPES = {
   camera: 'Camera', screen: 'Screen share', video: 'Video file', list: 'Video playlist', image: 'Image',
   title: 'Title', scene: 'Multi-layer scene', color: 'Colour', bars: 'Colour bars', clock: 'Clock',
   audio: 'Audio input (mic)', audiofile: 'Audio file', netstream: 'Network stream', guest: 'Remote guest', replay: 'Instant replay', black: 'Black',
-  photos: 'Photo slideshow', delay: 'Video delay', web: 'Web browser'
+  photos: 'Photo slideshow', delay: 'Video delay', web: 'Web browser', vset: 'Virtual set'
 };
 export const TITLE_TEMPLATES = {
   lower: 'Lower third', ticker: 'News ticker', score: 'Scoreboard', countdown: 'Countdown timer', headline: 'Headline card', canvas: 'Free design'
@@ -59,7 +59,7 @@ export const S = {
 function defaultName(type) {
   const n = S.inputs.filter(i => i.type === type).length + 1;
   const base = { camera: 'Camera', screen: 'Screen', video: 'Video', list: 'Playlist', image: 'Image', title: 'Title',
-    scene: 'Scene', color: 'Colour', bars: 'Bars', clock: 'Clock', audio: 'Mic', audiofile: 'Audio', netstream: 'Stream', guest: 'Guest', replay: 'Replay', black: 'Black', photos: 'Photos', delay: 'Delay', web: 'Web page' }[type] || 'Input';
+    scene: 'Scene', color: 'Colour', bars: 'Bars', clock: 'Clock', audio: 'Mic', audiofile: 'Audio', netstream: 'Stream', guest: 'Guest', replay: 'Replay', black: 'Black', photos: 'Photos', delay: 'Delay', web: 'Web page', vset: 'Virtual set' }[type] || 'Input';
   return n > 1 ? `${base} ${n}` : base;
 }
 export function newInput(type, props = {}) {
@@ -67,7 +67,7 @@ export function newInput(type, props = {}) {
   const inp = {
     id: uid(), name: '', type, tag: '', folded: false, color: '#0f5c6e', src: null, srcName: '', url: '', ptz: null, go: '', triggers: [],
     loop: true, autoplay: true, restart: true, stopOff: true,
-    device: '', micDevice: '', withMic: true, camRes: '', camFps: 0, webSize: '1280x720', webZoom: 1,
+    vs: null, device: '', micDevice: '', withMic: true, camRes: '', camFps: 0, webSize: '1280x720', webZoom: 1,
     layout: 'side', layers: [], bg: '#101418',
     list: { items: [], index: 0, loop: true },
     zoom: 1, panX: 0, panY: 0, rot: 0, flipH: false, flipV: false,
@@ -93,6 +93,7 @@ export function newInput(type, props = {}) {
   inp.list = Object.assign({ items: [], index: 0, loop: true }, props.list || {});
   inp.show = Object.assign({ items: [], index: 0, every: 5, fade: 1, fit: 'cover', motion: true, loop: true, play: true, fromStart: false }, props.show || {});
   inp.delay = Object.assign({ source: 'pgm', sec: 5, sound: true }, props.delay || {});
+  inp.vs = props.vs ? JSON.parse(JSON.stringify(props.vs)) : null; // its own copy, also when duplicated
   inp.layers = Array.isArray(props.layers) ? props.layers.slice() : [];
   inp.rects = Array.isArray(props.rects) ? props.rects.slice() : [];
   inp.ptz = Object.assign({ on: false, host: '', port: 0, proto: 'sony', speed: 0.5, previewPreset: 0 }, props.ptz || {});
@@ -119,6 +120,7 @@ function addTree(set, id, depth = 0) {
   if (!inp || depth > 3 || set.has(id)) return;
   set.add(id);
   if (inp.type === 'scene') inp.layers.forEach(l => addTree(set, l, depth + 1));
+  if (inp.type === 'vset' && inp.vs) inp.vs.layers.forEach(l => l.input && addTree(set, l.input, depth + 1));
 }
 export function tally() {
   const pgm = new Set(), pvw = new Set();

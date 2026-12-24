@@ -159,7 +159,7 @@ body{overflow:hidden}
 .ovk{flex-wrap:nowrap} .ovk .cb{flex:1 1 0;min-width:0;padding:0}
 .ovk .cg{flex:0 0 26px;height:19px;font-size:14px;line-height:1;background:#262E34}
 .cb:hover,.ovk .cg:hover{background:var(--cap)}
-.cextra .cb{padding:0 3px}
+.cextra .cb{padding:0 3px} .cextra .cb.on{background:#5A6872}
 .cb:active{background:#14191D}
 .cb.red{background:#C4161C} .cb.amber{background:var(--pvw);color:#1A0E00} .cb.green{background:var(--pgm-hi)} .cb.blue{background:var(--blue)} .cb.white{background:#E3E8EB;color:#14191D}
 .addcard{display:grid;place-items:center;border:1px dashed var(--edge);color:var(--silk-hi);font:600 13px var(--sans);cursor:pointer;background:none}

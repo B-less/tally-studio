@@ -6,6 +6,7 @@ import { GALLERY, GALLERY_CATS } from './gallery.js';
 import { openCanvas } from './canvas.js';
 import { R } from './render.js';
 import { SETS } from './sets.js';
+import { listSets, makeSet, setName, importFolder } from './vset.js';
 import { openLink, isStream } from './weblink.js';
 
 const GROUPS = {
@@ -78,13 +79,33 @@ export function openAdd(d, H, editInput) {
       const who = S.inputs.filter(i => PEOPLE.includes(i.type)), first = who.find(i => i.type === 'camera' || i.type === 'guest');
       pane.innerHTML = head(t) + `<label class="lf">Who is in front <select id="vsWho"><option value="">Nobody, only the set</option>${who.map(i => `<option value="${i.id}"${i === first ? ' selected' : ''}>${inputNum(i.id)}: ${esc(i.name)}</option>`).join('')}</select></label>
         <label class="lchk" id="vsKeyRow"><input type="checkbox" id="vsKey"> They have a green screen behind them: remove it</label>
-        <p class="hint" id="vsHint"></p><div class="gal">${SETS.map(q => `<button class="gitem file" data-vs="${q.id}"><img src="${q.thumb}" alt="" loading="lazy"><b>${q.name}</b></button>`).join('')}</div>`;
+        <p class="hint" id="vsHint"></p>
+        <p class="sectitle">Layered sets on this computer</p><p class="hint">Sets in the vMix format: people sit behind the desk, videos play on the studio's screens, and the camera can move to a close-up. They stay on this computer. Check that your licence for them allows use outside vMix.</p>
+        <div class="lbtns"><button class="lbtn on hidden" id="vsVmix"></button><label class="lbtn filebtn">Import a folder<input type="file" id="vsDir" webkitdirectory multiple></label><span class="hint" id="vsMsg" role="status"></span></div><div id="vsMine"></div>
+        <p class="sectitle">Photo sets</p><div class="gal">${SETS.map(q => `<button class="gitem file" data-vs="${q.id}"><img src="${q.thumb}" alt="" loading="lazy"><b>${q.name}</b></button>`).join('')}</div>`;
       const sel2 = $('#vsWho', pane), key = $('#vsKey', pane);
       const sync = fresh => {
         const p = getInput(sel2.value); $('#vsKeyRow', pane).classList.toggle('hidden', !p); if (fresh) key.checked = !!(p && p.chroma.on);
-        $('#vsHint', pane).textContent = !p ? 'Adds the set as a picture. Add a camera first to put someone in front of it.' : key.checked ? 'Adds a scene with them standing in the set. Fine-tune the key in the camera\'s Chroma key tab.' : 'Adds a scene with them in a window on the set.';
+        $('#vsHint', pane).textContent = !p ? 'Adds only the set. Add a camera first to put someone in it.' : key.checked ? 'They stand in the set. Fine-tune the key in the camera\'s Chroma key tab.' : 'They appear in a window on the set.';
       };
       sel2.addEventListener('change', () => sync(true)); key.addEventListener('change', () => sync()); sync(true);
+      const mine = async () => {
+        let r; try { r = await listSets(); } catch (e) { return; } if (my !== seq) return;
+        const vb = $('#vsVmix', pane), box = $('#vsMine', pane); vb.classList.toggle('hidden', !r.vmix); vb.textContent = `Import from vMix on this computer (${r.vmix})`;
+        box.innerHTML = r.sets.length ? `<div class="gal">${r.sets.map((q, k) => `<div class="gitem"><button class="gitem file" data-ms="${k}">${q.files.some(f => /^thumbnail\.jpg$/i.test(f)) ? `<img src="/mysets/${encodeURIComponent(q.dir)}/thumbnail.jpg" alt="" loading="lazy">` : ''}<b>${esc(setName(q.dir))}</b></button><span class="lbtns"><button class="lbtn" data-msdel="${k}" aria-label="Remove ${esc(setName(q.dir))} from this computer's sets">Remove</button></span></div>`).join('')}</div>` : '';
+        box.querySelectorAll('[data-ms]').forEach(b => b.addEventListener('click', async () => {
+          const p = getInput(sel2.value);
+          try { const inp = await makeSet(r.sets[+b.dataset.ms], p, key.checked); d.close(); await H.addInput(inp); editInput(inp, false, 'src'); } catch (e) { $('#vsMsg', pane).textContent = e.message; }
+        }));
+        box.querySelectorAll('[data-msdel]').forEach(b => b.addEventListener('click', async () => {
+          const q = r.sets[+b.dataset.msdel]; if (!confirm(`Remove ${setName(q.dir)} from Tally? Projects that use it will miss its pictures. The original is not touched.`)) return;
+          await fetch('/api/set-delete?dir=' + encodeURIComponent(q.dir), { method: 'POST' }); mine();
+        }));
+      };
+      const bring = async f => { const m = $('#vsMsg', pane); try { m.textContent = 'Copying the sets'; const n = await f(x => { m.textContent = x; }); m.textContent = `${n} set${n === 1 ? '' : 's'} imported.`; } catch (e) { m.textContent = e.message || 'The import did not work.'; } mine(); };
+      $('#vsVmix', pane).addEventListener('click', () => bring(async () => { const r = await fetch('/api/set-vmix', { method: 'POST' }); if (!r.ok) throw new Error(await r.text()); return (await r.json()).count; }));
+      $('#vsDir', pane).addEventListener('change', e => { const l = [...e.target.files]; e.target.value = ''; if (l.length) bring(p => importFolder(l, p)); });
+      mine();
       pane.querySelectorAll('[data-vs]').forEach(b => b.addEventListener('click', async () => {
         const q = SETS.find(x => x.id === b.dataset.vs), p = getInput(sel2.value), keyed = key.checked;
         d.close();

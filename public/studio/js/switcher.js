@@ -331,6 +331,7 @@ export function ensureBusValid() {
   if (!getInput(S.pvw)) S.pvw = (S.inputs[1] || S.inputs[0] || {}).id || null;
   S.ovl.forEach(o => { if (o.input && !getInput(o.input)) { o.input = null; o.onAir = false; o.alpha = 0; } if (o.stinger && !getInput(o.stinger)) o.stinger = null; });
   if (S.stinger && !getInput(S.stinger)) S.stinger = null;
+  S.inputs.forEach(i => { if (i.vs) i.vs.layers.forEach(l => { if (l.input && (!getInput(l.input) || l.input === i.id)) l.input = null; }); });
   S.inputs.forEach(i => { if (i.type === 'scene') i.layers = i.layers.filter(l => getInput(l) && l !== i.id); });
 }
 export { findInput };

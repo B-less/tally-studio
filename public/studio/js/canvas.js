@@ -17,7 +17,7 @@ let tid = null, sel = new Set(), back = [], undo = [], redo = [], lastTag = '', 
 let drag = null, guides = [], snap = true, safe = false, raf = 0, propSync = [], listSig = '', cache = null, lib = [];
 
 export function setupCanvas(h) { hooks = h; }
-export const canEdit = inp => !!inp && !['audio', 'audiofile', 'black'].includes(inp.type);
+export const canEdit = inp => !!inp && !['audio', 'audiofile', 'black', 'vset'].includes(inp.type);
 
 /* ---------- what is being edited ---------- */
 const target = () => (tid === 'ovl' ? null : getInput(tid));

@@ -7,7 +7,7 @@ import { cdLeft } from './render.js';
 import { forgetClips } from './replay.js';
 
 const KEEP = ['id', 'name', 'type', 'tag', 'folded', 'color', 'src', 'srcName', 'url', 'webSize', 'webZoom', 'ptz', 'go', 'triggers', 'loop', 'autoplay', 'restart', 'stopOff', 'device', 'micDevice', 'withMic', 'camRes', 'camFps', 'show', 'delay',
-  'layout', 'layers', 'rects', 'bg', 'list', 'zoom', 'panX', 'panY', 'rot', 'flipH', 'flipV', 'cc', 'crop', 'chroma', 'audio', 'title'];
+  'layout', 'layers', 'rects', 'vs', 'bg', 'list', 'zoom', 'panX', 'panY', 'rot', 'flipH', 'flipV', 'cc', 'crop', 'chroma', 'audio', 'title'];
 let resolutionHook = () => { };
 export function onResolution(f) { resolutionHook = f; }
 

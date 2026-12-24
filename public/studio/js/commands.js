@@ -1,4 +1,5 @@
 // One command dispatcher for keyboard, panel, remote controller and the HTTP function API.
+import { goShot, shotName } from './vset.js';
 import { S, findInput, STYLES, WIPES, BANK, OVL_COUNT } from './state.js';
 import { clamp, changed } from './util.js';
 import * as sw from './switcher.js';
@@ -124,6 +125,11 @@ export const FUNCTIONS = {
   scoreadd: a => { const i = inp(a), T = i.title, team = String(a.team || 'A').toUpperCase() === 'B' ? 'scoreB' : 'scoreA'; T[team] = Math.max(0, T[team] + num(a.value, 1)); },
   scoreset: a => { const i = inp(a), team = String(a.team || 'A').toUpperCase() === 'B' ? 'scoreB' : 'scoreA'; i.title[team] = Math.max(0, num(a.value, 0)); },
   scorereset: a => { const T = inp(a).title; T.scoreA = 0; T.scoreB = 0; },
+  setshot: a => {
+    const i = inp(a), v = String(a.value ?? '').trim(); if (!i.vs) throw new Error('That input is not a virtual set');
+    const k = /^\d+$/.test(v) ? v - 1 : i.vs.shots.findIndex(s => [s.name, shotName(s.name)].some(n => n.toLowerCase() === v.toLowerCase()));
+    if (!i.vs.shots[k]) throw new Error('No shot ' + v + ' in that set'); goShot(i, k);
+  },
   countdownstart: a => cdRun(part(a, 'timer'), true),
   countdownstop: a => cdRun(part(a, 'timer'), false),
   countdowntoggle: a => { const c = part(a, 'timer'); cdRun(c, !c.run); },

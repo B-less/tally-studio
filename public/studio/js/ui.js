@@ -1,4 +1,5 @@
 // Studio user interface: top bar, monitors, inputs bin, audio mixer and all dialogs.
+import { setLayers, goShot, shotName, shift, setShift } from './vset.js';
 import { S, TYPES, TITLE_TEMPLATES, STYLES, WIPES, LAYOUTS, OVL_TRANS, getInput, inputNum, tally, videoEl, isVideoLike, newInput } from './state.js';
 import { $, $$, esc, clamp, fmtDb, fmtTime, toast, changed, upload, friendly, download, stamp } from './util.js';
 import { A, hasAudio, ensureAudio, BUSES } from './audio.js';
@@ -105,6 +106,7 @@ function cardHtml(inp) {
       if (!n) live = b; else extra += `<div class="cextra"><span class="lname">${nm}</span>${b}</div>`;
     });
   }
+  if (inp.type === 'vset' && inp.vs && inp.vs.shots.length > 1) extra = `<div class="cextra" role="group" aria-label="Camera shots">${inp.vs.shots.slice(0, 4).map((s, k) => `<button class="cb" data-a="sh:${k}" title="Move to: ${esc(s.name)}">${esc(shotName(s.name))}</button>`).join('')}</div>`;
   if (inp.type === 'list' || inp.type === 'photos') extra = `<div class="cextra">${inp.type === 'photos' ? '<button class="cb" data-a="play" title="Play or pause">&#9654;</button>' : ''}<button class="cb" data-a="prev">Prev</button><button class="cb" data-a="next">Next</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
   return `<div class="chead"><span class="num"></span><span class="cname"></span><button class="cg ctag" data-a="tag" title="Colour label" aria-label="Colour label"><i></i></button></div>
     <div class="thumb" title="Click: preview. Double-click: cut to program. Right-click: fold the tile."><canvas width="192" height="108"></canvas><span class="ttype">${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}</span>
@@ -123,7 +125,7 @@ const KINDS = {
   all: ['All', null],
   live: ['Live', ['camera', 'screen', 'web', 'guest', 'netstream', 'delay']],
   media: ['Media', ['video', 'list', 'image', 'photos', 'replay']],
-  gfx: ['Graphics', ['title', 'scene', 'color', 'bars', 'clock', 'black']],
+  gfx: ['Graphics', ['title', 'scene', 'vset', 'color', 'bars', 'clock', 'black']],
   audio: ['Audio', ['audio', 'audiofile']]
 };
 // colour labels are free for the user to group inputs; none of them is a tally colour (red, green, amber)
@@ -235,6 +237,7 @@ function refreshCards(tl) {
       const b = r.btn('cd'); if (b) { b.textContent = inp.title.cd.run ? 'Stop' : 'Clock'; b.className = 'cb' + (inp.title.cd.run ? ' green' : ''); }
       for (const p of liveParts(inp.title)) { const q = r.btn('lv:' + p.key); if (!q) continue; const on = p.kind === 'timer' ? p.cd.run : tickerOn(p.h); q.textContent = p.kind === 'timer' ? (on ? 'Stop' : 'Start') : on ? 'Pause' : 'Run'; q.className = 'cb' + (p.kind === 'timer' && on ? ' green' : p.kind === 'ticker' && !on ? ' amber' : ''); }
     }
+    if (inp.vs) inp.vs.shots.forEach((_, k) => { const b = r.btn('sh:' + k); if (b) b.className = 'cb' + (k === inp.vs.shot ? ' on' : ''); });
     if (r.item) { const L = inp.type === 'photos' ? inp.show : inp.list; r.item.textContent = L.items.length ? `${L.index + 1} / ${L.items.length}` : 'Empty'; }
   });
 }
@@ -250,6 +253,7 @@ function onCardClick(e) {
     if (a[1] === 'r') cdReset(p.cd); else if (p.kind === 'timer') cdRun(p.cd, !p.cd.run); else tickerRun(p.h, !tickerOn(p.h));
     changed(); e.stopPropagation(); return;
   }
+  if (a.startsWith('sh:')) { goShot(inp, +a.slice(3), e.shiftKey); changed(); return; }
   switch (a) {
     case 'cut': sw.setProgram(inp.id); break;
     case 'o0': case 'o1': case 'o2': case 'o3': case 'o4': case 'o5': case 'o6': case 'o7': sw.ovlToggle(+a[1], inp.id, e.shiftKey); break;
@@ -583,6 +587,17 @@ export async function editInput(inp, isNew, tab) {
         <p class="hint">Layer 1 is at the back. "Stacked full frame" layers inputs on top of each other, for example a camera with a title over it.</p>`;
       break;
     }
+    case 'vset': {
+      const ls = setLayers(inp).map((l, k) => [l, k]).filter(([l]) => l.dyn).sort((a, b) => b[0].holder - a[0].holder), v = inp.vs;
+      typeHtml = `${sec('Camera shot')}<div class="lbtns" id="fSets" role="group" aria-label="Camera shot">${v.shots.map((s, k) => `<button type="button" class="lbtn" data-shot="${k}">${esc(shotName(s.name))}</button>`).join('')}</div>
+        ${rng('Zoom', 'id="fShZ" min="0.5" max="6" step="0.01"', 1, '%', 100)}${rng('Left and right', 'id="fShX" min="-3" max="3" step="0.005"', 0, '', 100)}${rng('Up and down', 'id="fShY" min="-3" max="3" step="0.005"', 0, '', 100)}
+        ${sec('What goes where')}<p class="hint">The set's own pictures of people and numbers only show you the places. They never go on air.</p>
+        ${ls.map(([l, k]) => `<label class="lf">${esc(l.name)} <select data-vl="${k}">${inputOpts(l.input, i => i.id !== inp.id, l.holder ? 'Empty' : 'The set\'s own picture')}</select></label>`).join('')}
+        ${sec('Fine-tune a place')}<label class="lf">Place <select id="fPl">${ls.map(([l, k]) => opt(k, l.name, /talent/i.test(l.name))).join('')}</select></label>
+        ${rng('Size', 'id="fPlS" min="0.2" max="3" step="0.01"', 1, '%', 100)}${rng('Left and right', 'id="fPlX" min="-1" max="1" step="0.002"', 0, '', 100)}${rng('Up and down', 'id="fPlY" min="-1" max="1" step="0.002"', 0, '', 100)}
+        <p class="hint">To cut a person out of a green screen, open the settings of their camera and turn on Chroma key.</p>`;
+      break;
+    }
     case 'guest': {
       const ip = (NET.info && NET.info.ips[0]) || 'this-computer-ip';
       const url = NET.info && NET.info.httpsPort ? `https://${ip}:${NET.info.httpsPort}/guest/` : `http://localhost:${location.port}/guest/`;
@@ -680,7 +695,7 @@ export async function editInput(inp, isNew, tab) {
       <p class="hint">One function per line, as in the HTTP API. {input} means this input. Help lists every function.</p>`;
 
   // tabs: [key, name, content, is it in use]
-  const SRC = { title: 'Title', scene: 'Layers', photos: 'Photos', delay: 'Delay', replay: 'Replay', guest: 'Guest', color: 'Colour', clock: 'Clock', list: 'Playlist' };
+  const SRC = { title: 'Title', scene: 'Layers', vset: 'Set', photos: 'Photos', delay: 'Delay', replay: 'Replay', guest: 'Guest', color: 'Colour', clock: 'Clock', list: 'Playlist' };
   const moved = () => inp.zoom !== 1 || inp.panX || inp.panY || inp.rot || inp.flipH || inp.flipV || inp.crop.l || inp.crop.r || inp.crop.t || inp.crop.b;
   const tabs = [
     ['src', SRC[t] || 'Source', typeHtml, null], ['pic', 'Picture', pic, moved], ['cc', 'Colour correction', cc, () => inp.cc.on], ['key', 'Chroma key', chroma, () => inp.chroma.on],
@@ -780,6 +795,21 @@ export async function editInput(inp, isNew, tab) {
     if (inp.layout === 'custom') inp.rects = arr.map((v, k) => (v ? inp.rects[k] || [0.25, 0.25, 0.5, 0.5, 1] : null)).filter(Boolean);
     inp.layers = arr.filter(Boolean); changed();
   }));
+  // virtual set
+  if (t === 'vset') {
+    const v = inp.vs, sh = () => v.shots[v.shot], place = () => v.layers[$('#fPl', d).value] || null, put = (sel, x) => { const el = $(sel, d); if (el) el.value = x; };
+    const sync = () => {
+      d.querySelectorAll('[data-shot]').forEach(b => { const on = +b.dataset.shot === v.shot; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      put('#fShZ', sh().zx); put('#fShX', sh().x); put('#fShY', sh().y);
+      const l = place(); if (l) { const q = shift(l); put('#fPlS', q.size); put('#fPlX', q.dx); put('#fPlY', q.dy); }
+    };
+    $('#fSets', d).addEventListener('click', e2 => { const b = e2.target.closest('[data-shot]'); if (b) { goShot(inp, +b.dataset.shot); sync(); changed(); } });
+    live('#fShZ', el => { const s = sh(), k = s.zy / s.zx || 1; s.zx = +el.value; s.zy = s.zx * k; }); live('#fShX', el => { sh().x = +el.value; }); live('#fShY', el => { sh().y = +el.value; });
+    d.querySelectorAll('[data-vl]').forEach(s => s.addEventListener('change', () => { v.layers[s.dataset.vl].input = s.value || null; changed(); }));
+    $('#fPl', d).addEventListener('change', sync);
+    for (const [sel, k] of [['#fPlS', 'size'], ['#fPlX', 'dx'], ['#fPlY', 'dy']]) live(sel, el => { const l = place(); if (l) setShift(l, { ...shift(l), [k]: +el.value }); });
+    sync();
+  }
   // video options
   live('#fLoop', el => { inp.loop = el.checked; const v = videoEl(inp); if (v && (t === 'video' || t === 'audiofile')) v.loop = el.checked; }, 'change');
   live('#fAuto', el => { inp.autoplay = el.checked; }, 'change');

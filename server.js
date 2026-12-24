@@ -48,9 +48,10 @@ const DIRS = {
   rec: path.join(DATA, 'recordings'),
   proj: path.join(DATA, 'projects'),
   certs: path.join(DATA, 'certs'),
-  replays: path.join(DATA, 'replays')
+  replays: path.join(DATA, 'replays'),
+  sets: path.join(DATA, 'sets')
 };
-for (const k of ['media', 'rec', 'proj', 'certs', 'replays']) fs.mkdirSync(DIRS[k], { recursive: true });
+for (const k of ['media', 'rec', 'proj', 'certs', 'replays', 'sets']) fs.mkdirSync(DIRS[k], { recursive: true });
 
 function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
 const CFG_DEFAULTS = {
@@ -687,6 +688,39 @@ async function openWeb(text, range, signal) {
 }
 // other websites open in a browser on this computer must not be able to use these
 const ownPage = req => isLocal(req.socket.remoteAddress || '') && !/^(cross-site|same-site)$/.test(req.headers['sec-fetch-site'] || '');
+/* ---------- layered virtual sets: folders with config.xml and pictures, copied from vMix or chosen by the user ---------- */
+const SET_FILE = /\.(xml|png|jpe?g|webp)$/i;
+const VMIX_SETS = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean).map(d => path.join(d, 'vMix', 'VirtualSets'));
+async function setDirs(base) {
+  const out = [];
+  for (const e of await fsp.readdir(base, { withFileTypes: true }).catch(() => [])) {
+    if (!e.isDirectory()) continue;
+    const files = (await fsp.readdir(path.join(base, e.name), { withFileTypes: true }).catch(() => [])).filter(f => f.isFile() && SET_FILE.test(f.name)).map(f => f.name);
+    if (files.some(f => f.toLowerCase() === 'config.xml')) out.push({ dir: e.name, files });
+  }
+  return out;
+}
+async function sets(req, res, q, route) {
+  if (!ownPage(req)) return send(res, 403, 'Only the studio can use the sets');
+  if (route === 'sets') { let vmix = 0; for (const d of VMIX_SETS) vmix = vmix || (await setDirs(d)).length; return sendJson(res, { vmix, sets: await setDirs(DIRS.sets) }); }
+  if (!['PUT', 'POST'].includes(req.method)) return send(res, 405, 'Use POST');
+  if (route === 'set-vmix') {
+    let count = 0;
+    try {
+      for (const base of VMIX_SETS) { const l = await setDirs(base); for (const s of l) { const to = path.join(DIRS.sets, cleanName(s.dir)); await fsp.mkdir(to, { recursive: true }); for (const f of s.files) await fsp.copyFile(path.join(base, s.dir, f), path.join(to, cleanName(f))); count++; } if (count) break; }
+    } catch (e) { return send(res, 500, e.code === 'ENOSPC' ? 'The disk is full' : 'The sets could not be copied'); }
+    return count ? sendJson(res, { count }) : send(res, 404, 'vMix was not found on this computer');
+  }
+  const dir = cleanName(q.get('dir'), ''), to = path.join(DIRS.sets, dir);
+  if (!dir || path.dirname(to) !== DIRS.sets) return send(res, 400, 'Which set?');
+  if (route === 'set-delete') { await fsp.rm(to, { recursive: true, force: true }); return sendJson(res, { ok: true }); }
+  const name = cleanName(q.get('name'), '');
+  if (route !== 'set-file' || !SET_FILE.test(name)) return send(res, 400, 'Not a file of a virtual set');
+  if (+req.headers['content-length'] > 100e6) return send(res, 413, 'That picture is too big');
+  await fsp.mkdir(to, { recursive: true });
+  try { await require('stream/promises').pipeline(req, fs.createWriteStream(path.join(to, name))); return sendJson(res, { ok: true }); }
+  catch (e) { if (!res.writableEnded) send(res, 500, e.code === 'ENOSPC' ? 'The disk is full' : 'The file could not be written'); }
+}
 /* ---------- instant replay events: saved by the studio in its own format (see replay.js), and made into MP4 on request ---------- */
 async function replays(req, res, q, route) {
   if (!ownPage(req) || !['PUT', 'POST'].includes(req.method)) return send(res, 403, 'Only the studio can change replays');
@@ -819,6 +853,7 @@ async function api(req, res, u, route) {
     let o; try { o = JSON.parse((await readBody(req, 8192)).toString('utf8')); } catch { return send(res, 400, 'Not JSON'); }
     return sendJson(res, await webPages(o));
   }
+  if (route === 'sets' || route.startsWith('set-')) return sets(req, res, q, route);
   if (route === 'update' && req.method === 'POST') {
     if (!ownPage(req)) return send(res, 403, 'Only the studio can do that');
     return sendJson(res, updates ? await updates(q.get('do')) : { state: 'off' });
@@ -896,6 +931,7 @@ async function handle(req, res) {
     if (p === '/api' || p === '/api/') return apiFunction(req, res, u);
     if (p.startsWith('/api/')) return await api(req, res, u, p.slice(5).replace(/\/$/, ''));
     if (p.startsWith('/media/')) { const f = safeJoin(DIRS.media, p.slice(7)); return f ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
+    if (p.startsWith('/mysets/')) { const f = safeJoin(DIRS.sets, p.slice(8)); return f && SET_FILE.test(f) ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
     if (p.startsWith('/replays/')) { const f = safeJoin(DIRS.replays, p.slice(9)); return f ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
     if (p.startsWith('/recordings/')) { const f = safeJoin(DIRS.rec, p.slice(12)); return f ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
     if (SEA) {

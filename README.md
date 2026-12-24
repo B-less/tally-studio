@@ -46,6 +46,7 @@ Press **C**, click **Canvas** at the top, or click **Edit** above Preview. Choos
 - **Countdowns and tickers in a design:** each one has its own controls on the canvas, on the input tile, in the input's settings and on the controller: Start, Stop, Reset and the time for a countdown; Pause, speed and text for a ticker. A second countdown runs on its own.
 - **Scenes:** drag and resize up to 10 layers.
 - **Cameras, videos, images:** drag to frame, corners to zoom, blue side handles to crop.
+- **Layered virtual sets:** Add input > Virtual studio can bring in sets in the vMix format, from vMix on the same computer or from a folder. People sit behind the desk, videos play on the studio's screens, and the camera glides between shots with the buttons on the tile (Shift: cut) or `SetShot` in the API. The sets are copied to the `sets` folder in the data folder and are not part of this repository; check that their licence allows use outside vMix.
 - **T-bar:** pull it across for a transition by hand. It goes back to its start when the transition is done, here and on the phone.
 - **Overlay buttons:** green is on air; anything else is off. A small dot between Preview and Program marks an overlay that is off but still has an input loaded, ready to show again. Right-click the button to empty it.
 - **Overlays on Program:** place and size each overlay set to Placed.
