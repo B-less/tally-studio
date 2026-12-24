@@ -56,6 +56,10 @@ Changes are live, so a red label warns you when the thing you are editing is on 
 
 Press **D** or click **Draw**, then draw on Program with a pen, highlighter, line, arrow, circle or box. Drawings are part of the recording and the stream. **Ctrl+Z** undoes, **Delete** clears and **Esc** finishes. They can fade away by themselves, or clear when another input goes on air.
 
+## Virtual studios
+
+**Add Input > Virtual studio** has 18 ready-made sets: a news desk, talk show, theatre, concert hall, bar, lounges and more. Choose who is in front, and Tally adds the set and a scene with that input on it. With a green screen behind them, tick the box and they stand in the set; without one, they appear in a window. Move or resize them with **Canvas**. The pictures come from Poly Haven and are CC0, so they are free for any show, without credit (`public/sets/LICENSE.txt`).
+
 ## Input settings
 
 Click the cog on a tile. The input's picture stays in view on the right, with playback controls and a sound meter, while you work through the tabs: source, picture, colour correction, chroma key, audio, PTZ and automation, whichever apply. An orange dot marks a tab that is in use. The bar at the top turns green, with a warning, while the input is on air, because changes show straight away. Every slider has a box for an exact value; double-click a slider to reset it. **FX** in the audio mixer opens the Audio tab.

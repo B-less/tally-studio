@@ -1,0 +1,7 @@
+The pictures in this folder are camera views taken from 360-degree photos (HDRIs) by Poly Haven, https://polyhaven.com
+Licence: CC0 1.0 (public domain). They may be used, changed and shared for any purpose, including commercial shows, without credit.
+https://polyhaven.com/license
+
+Originals: tv_studio, theater_01, theater_02, music_hall_01, neon_photostudio, colorful_studio, blue_photo_studio, photo_studio_loft_hall,
+brown_photostudio_02, photo_studio_london_hall, reading_room, events_hall_interior, ballroom, aft_lounge
+Each one's page is https://polyhaven.com/a/ followed by its name.

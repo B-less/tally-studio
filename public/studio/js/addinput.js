@@ -4,11 +4,12 @@ import { $, esc, clamp, toast, upload } from './util.js';
 import { drawDesign, boxOf, fromTemplate } from './design.js';
 import { GALLERY, GALLERY_CATS } from './gallery.js';
 import { openCanvas } from './canvas.js';
+import { SETS } from './sets.js';
 
 const GROUPS = {
   Live: ['camera', 'screen', 'guest', 'netstream', 'delay'],
   Media: ['video', 'list', 'image', 'photos', 'audiofile', 'replay'],
-  Graphics: ['title', 'scene', 'color', 'clock', 'bars', 'black'],
+  Graphics: ['title', 'vset', 'scene', 'color', 'clock', 'bars', 'black'],
   Sound: ['audio']
 };
 const ABOUT = {
@@ -17,9 +18,12 @@ const ABOUT = {
   delay: ['Shows program or another input up to 60 seconds late: a second look at a moment, or a safety delay.', 'late seconds instant'], video: ['One MP4, WebM or MOV file.', 'clip movie mp4 stinger'], list: ['Several videos played one after another.', 'vt clips movies'],
   image: ['PNG, JPG or WebP. Transparency is kept, so logos work as overlays.', 'logo picture png jpg'], photos: ['Many photos one after another, with a crossfade and a slow zoom.', 'slideshow pictures gallery images'], audiofile: ['MP3, WAV, AAC or OGG: music, jingles, sound effects.', 'music mp3 sound'],
   replay: ['Keeps the last seconds of up to four angles, to play again slowed down.', 'slow motion sport'], title: ['Pick a design, then change any piece of it on the canvas.', 'lower third ticker score scoreboard countdown timer headline text name graphics'],
-  scene: ['Combines inputs: side by side, grid, picture in picture, or placed freely.', 'multi view split pip layers virtual set'], color: ['A plain colour.', 'colour solid background'], clock: ['A live clock on a plain background.', 'time'], bars: ['A test pattern for checking screens and streams.', 'test pattern'], black: ['A plain black picture.', 'blank'],
+  vset: ['Ready-made studios to put behind a presenter, or to use as a background.', 'virtual set studio background green screen news desk talk show'],
+  scene: ['Combines inputs: side by side, grid, picture in picture, or placed freely.', 'multi view split pip layers'], color: ['A plain colour.', 'colour solid background'], clock: ['A live clock on a plain background.', 'time'], bars: ['A test pattern for checking screens and streams.', 'test pattern'], black: ['A plain black picture.', 'blank'],
   audio: ['A microphone or an audio interface, with no picture.', 'mic microphone line in']
 };
+const NAMES = { ...TYPES, vset: 'Virtual studio' };
+const PEOPLE = ['camera', 'guest', 'netstream', 'video', 'screen']; // inputs that can stand in front of a set
 const SWATCHES = ['#0f5c6e', '#123a5a', '#1f5f43', '#7a3cc2', '#9c1f3f', '#c4552d', '#f0a000', '#33404a', '#f3f5f6', '#101418', '#00b140', '#0047bb'];
 const MEDIA = { video: 'video', image: 'image', audiofile: 'audio' };
 const DIRECT = ['bars', 'clock', 'black'];
@@ -58,7 +62,7 @@ export function openAdd(d, H, editInput) {
       x.setTransform(k, 0, 0, k, -vx * k, -vy * k); drawDesign(x, T, 1280, 720, t);
     }
   };
-  const head = t => `<div class="adhead"><h3>${esc(TYPES[t])}</h3><p>${esc(ABOUT[t][0])}</p></div>`;
+  const head = t => `<div class="adhead"><h3>${esc(NAMES[t])}</h3><p>${esc(ABOUT[t][0])}</p></div>`;
   let seq = 0;
   const show = async () => {
     const my = ++seq, t = sel; thumbs = [];
@@ -66,6 +70,29 @@ export function openAdd(d, H, editInput) {
       pane.innerHTML = head(t) + `<div class="lbtns" role="group" aria-label="Title designs">${Object.entries(GALLERY_CATS).map(([k, l]) => `<button class="lbtn${k === gcat ? ' on' : ''}" aria-pressed="${k === gcat}" data-gc="${k}">${l}</button>`).join('')}</div>` + titles(GALLERY.filter(g => g.cat === gcat));
       pane.querySelectorAll('[data-gc]').forEach(b => b.addEventListener('click', () => { gcat = b.dataset.gc; show(); const n = pane.querySelector(`[data-gc="${gcat}"]`); if (n) n.focus({ preventScroll: true }); }));
       bindTitles(); return;
+    }
+    if (t === 'vset') {
+      const who = S.inputs.filter(i => PEOPLE.includes(i.type)), first = who.find(i => i.type === 'camera' || i.type === 'guest');
+      pane.innerHTML = head(t) + `<label class="lf">Who is in front <select id="vsWho"><option value="">Nobody, only the set</option>${who.map(i => `<option value="${i.id}"${i === first ? ' selected' : ''}>${inputNum(i.id)}: ${esc(i.name)}</option>`).join('')}</select></label>
+        <label class="lchk" id="vsKeyRow"><input type="checkbox" id="vsKey"> They have a green screen behind them: remove it</label>
+        <p class="hint" id="vsHint"></p><div class="gal">${SETS.map(q => `<button class="gitem file" data-vs="${q.id}"><img src="${q.thumb}" alt="" loading="lazy"><b>${q.name}</b></button>`).join('')}</div>`;
+      const sel2 = $('#vsWho', pane), key = $('#vsKey', pane);
+      const sync = fresh => {
+        const p = getInput(sel2.value); $('#vsKeyRow', pane).classList.toggle('hidden', !p); if (fresh) key.checked = !!(p && p.chroma.on);
+        $('#vsHint', pane).textContent = !p ? 'Adds the set as a picture. Add a camera first to put someone in front of it.' : key.checked ? 'Adds a scene with them standing in the set. Fine-tune the key in the camera\'s Chroma key tab.' : 'Adds a scene with them in a window on the set.';
+      };
+      sel2.addEventListener('change', () => sync(true)); key.addEventListener('change', () => sync()); sync(true);
+      pane.querySelectorAll('[data-vs]').forEach(b => b.addEventListener('click', async () => {
+        const q = SETS.find(x => x.id === b.dataset.vs), p = getInput(sel2.value), keyed = key.checked;
+        d.close();
+        let bg = S.inputs.find(i => i.type === 'image' && i.src === q.url);
+        if (!bg || !p) { bg = newInput('image', { src: q.url, srcName: q.name, name: q.name }); await H.addInput(bg); }
+        if (!p) return;
+        if (keyed) p.chroma.on = true;
+        // both keep 16:9; a keyed person stands on the bottom edge
+        await H.addInput(newInput('scene', { name: `${q.name} + ${p.name}`.slice(0, 24), layout: 'custom', layers: [bg.id, p.id], rects: [[0, 0, 1, 1, 1], keyed ? [0.1, 0.2, 0.8, 0.8, 1] : [0.52, 0.2, 0.42, 0.42, 1]] }));
+        toast(`${q.name} is ready. Drag the person into place with Canvas.`);
+      })); return;
     }
     if (MEDIA[t]) {
       pane.innerHTML = head(t) + `<div class="lbtns"><label class="lbtn on filebtn">Upload a file<input type="file" id="adUp" accept="${MEDIA[t]}/*"></label><button class="lbtn" id="adSet">More settings</button><span class="hint" id="adMsg" role="status"></span></div><p class="sectitle">In your media folder</p><div id="adFiles"><span class="hint">Loading…</span></div>`;
@@ -96,9 +123,9 @@ export function openAdd(d, H, editInput) {
     $('#adSet', pane).addEventListener('click', () => { if (direct) add(newInput(t)); else setup(t); });
   };
   const drawNav = () => {
-    const q = find.value.trim().toLowerCase(), hit = t => !q || (TYPES[t] + ' ' + ABOUT[t].join(' ')).toLowerCase().includes(q);
-    nav.innerHTML = Object.entries(GROUPS).map(([g, ts]) => { const l = ts.filter(hit); return l.length ? `<p class="sectitle">${g}</p>${l.map(t => `<button data-t="${t}" aria-current="${t === sel}">${esc(TYPES[t])}</button>`).join('')}` : ''; }).join('') || '<p class="hint">No kind of input matches.</p>';
-    nav.querySelectorAll('[data-t]').forEach(b => { b.addEventListener('click', () => { sel = b.dataset.t; drawNav(); show(); nav.querySelector('[aria-current=true]').focus({ preventScroll: true }); }); b.addEventListener('dblclick', () => { if (!MEDIA[sel] && !['title', 'color', 'delay'].includes(sel)) $('#adSet', pane).click(); }); });
+    const q = find.value.trim().toLowerCase(), hit = t => !q || (NAMES[t] + ' ' + ABOUT[t].join(' ')).toLowerCase().includes(q);
+    nav.innerHTML = Object.entries(GROUPS).map(([g, ts]) => { const l = ts.filter(hit); return l.length ? `<p class="sectitle">${g}</p>${l.map(t => `<button data-t="${t}" aria-current="${t === sel}">${esc(NAMES[t])}</button>`).join('')}` : ''; }).join('') || '<p class="hint">No kind of input matches.</p>';
+    nav.querySelectorAll('[data-t]').forEach(b => { b.addEventListener('click', () => { sel = b.dataset.t; drawNav(); show(); nav.querySelector('[aria-current=true]').focus({ preventScroll: true }); }); b.addEventListener('dblclick', () => { if (!MEDIA[sel] && !['title', 'vset', 'color', 'delay'].includes(sel)) $('#adSet', pane).click(); }); });
   };
   find.addEventListener('input', () => {
     drawNav(); const q = find.value.trim().toLowerCase(), g = q ? GALLERY.filter(x => (x.name + ' ' + GALLERY_CATS[x.cat]).toLowerCase().includes(q)) : [];
