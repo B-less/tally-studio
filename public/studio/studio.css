@@ -116,7 +116,7 @@ body{overflow:hidden}
 #ftbBtn:not(.red){background:#000}
 @media (max-height:640px) and (min-width:901px){
   .mid{gap:4px} .mid .k{height:26px} .take,.mid .take{grid-template-columns:1fr 1fr;gap:4px} .mid .take .k{height:36px;font-size:14px}
-  .autoset{grid-template-columns:minmax(0,1fr) 66px}
+  .tbarbox{grid-row:1/3} .autoset{grid-column:1/-1;grid-template-columns:minmax(0,1fr) 66px}
 }
 
 /* ---------- overlay rack: eight named channels ---------- */

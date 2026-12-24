@@ -78,11 +78,14 @@ class Engine extends EventEmitter {
     const j = { data, fail, stats: null, waiters: [], asked: false, ended: false, watch: null }, t0 = Date.now(); this.jobs.set(id, j);
     if (this.win && !this.win.isDestroyed()) {
       if (!this.src || this.src.w !== o.srcW || this.src.h !== o.srcH) { this.src = { w: o.srcW, h: o.srcH }; this.win.setContentSize(o.srcW, o.srcH); }
-      this.win.webContents.startPainting();
+      if (!this.win.webContents.isPainting()) this.win.webContents.startPainting();
     }
     const flags = Buffer.from([o.cbr ? 1 : 0, 1]);
     this.send('S', Buffer.from([id]), u32(o.w, o.h, o.fps, o.kbit), flags);
-    j.watch = setInterval(() => { if (Date.now() - Math.max(this.lastPaint, t0) > 6000) { this.send('X', Buffer.from([id])); this.finish(id, j, false, 'No picture reached the video engine.'); } }, 1000);
+    // a second output that starts while the window is still changing size can leave it without new pictures: wake it up
+    let woke = t0;
+    j.watch = setInterval(() => { const now = Date.now(); if (now - Math.max(this.lastPaint, woke) > 900) { woke = now; this.wake(); }
+      if (now - Math.max(this.lastPaint, t0) > 6000) { this.send('X', Buffer.from([id])); this.finish(id, j, false, 'No picture reached the video engine.'); } }, 300);
     return {
       audio: b => { if (!j.ended) this.send('A', Buffer.from([id]), b); },
       stats: () => j.stats,
@@ -92,6 +95,11 @@ class Engine extends EventEmitter {
         setTimeout(() => { if (!j.ended) this.finish(id, j, false, ''); }, 6000).unref();
       })
     };
+  }
+  wake() {
+    if (!this.win || this.win.isDestroyed() || !this.src) return;
+    const wc = this.win.webContents, { w, h } = this.src; console.log('Video engine: no new pictures, waking the output window');
+    wc.stopPainting(); this.win.setContentSize(w, h); wc.startPainting(); wc.invalidate();
   }
   close() { this.closed = true; if (this.proc) try { this.proc.stdin.end(); } catch { } }
 }

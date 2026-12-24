@@ -118,6 +118,15 @@ document.addEventListener('keydown', e => {
   if (k.ui) uiAction(k.ui); else k.run();
 });
 
+/* ---------- sound ----------
+   Opening the sound device for the first time after the computer starts can hold everything up for seconds. In the desktop
+   app that happens here, while the studio opens, and not at the first press of Record or Stream. Listing the devices first
+   starts Windows' side of it in the background. (A browser needs a click before it allows sound.) */
+if (/Electron\//.test(navigator.userAgent)) (async () => {
+  const t0 = performance.now(); try { await navigator.mediaDevices.enumerateDevices(); } catch (e) { }
+  const t1 = performance.now(); ensureAudio(); window._sound = [Math.round(t1 - t0), Math.round(performance.now() - t1)];
+})();
+
 /* ---------- render loop (a worker timer keeps running when the tab is in the background) ---------- */
 const timer = new Worker(URL.createObjectURL(new Blob(['let iv;onmessage=e=>{clearInterval(iv);iv=setInterval(()=>postMessage(0),e.data)}'], { type: 'text/javascript' })));
 let renderMs = 0, frames = 0, fps = 0, fpsT = performance.now(), busy = false;
