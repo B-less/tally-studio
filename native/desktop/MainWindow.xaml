@@ -105,6 +105,7 @@
    </Border>
   </Grid>
   <StackPanel Grid.Row="2" Margin="0,7,0,0">
+   <TextBlock x:Name="ErrorText" Foreground="#FF91A1" TextWrapping="Wrap"/>
    <TextBlock x:Name="Note" Foreground="#FFD593" TextWrapping="Wrap"/>
    <TextBlock x:Name="Counters" Foreground="#A7B7CA" TextTrimming="CharacterEllipsis" FontSize="12"/>
   </StackPanel>

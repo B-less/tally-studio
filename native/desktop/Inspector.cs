@@ -10,9 +10,10 @@ public partial class MainWindow
     private void Heading(string text){
         Inspector.Children.Add(new TextBlock{Text=text,Style=(Style)FindResource("Heading"),Margin=new Thickness(0,9,0,6)});
     }
-    private static void Caption(Panel panel,string text){
-        panel.Children.Add(new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,Foreground=Soft,FontSize=12,
-            Margin=new Thickness(0,4,2,2)});
+    private static TextBlock Caption(Panel panel,string text){
+        var label=new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,Foreground=Soft,FontSize=12,
+            Margin=new Thickness(0,4,2,2)};
+        panel.Children.Add(label);return label;
     }
     private UniformGrid Row(int n=2){
         var r=new UniformGrid{Columns=n};Inspector.Children.Add(r);return r;
@@ -94,8 +95,8 @@ public partial class MainWindow
         Apply(Inspector,"Set switch point",()=>SendMix(new{action="point",value=point()},true));
         Caption(Inspector,"Load the first of 2–180 numbered transparent PNGs. Up to 256 MiB decoded. Set a preset to Stinger to use it.");
         Heading("Signal");
-        Caption(Inspector,"Camera   "+reply.Camera.Summary);
-        Caption(Inspector,"Video   "+reply.File.Summary);
+        cameraDetail=Caption(Inspector,"Camera   "+reply.Camera.Summary);
+        fileDetail=Caption(Inspector,"Video   "+reply.File.Summary);
         Caption(Inspector,"Close this panel to keep Program running. Close the separate Program window to stop the engine.");
     }
     private void OverlayEditor(Mix mix){

@@ -10,6 +10,8 @@ try {
     if (!$Panel.WaitForExit(60000)) { throw 'Console test timed out.' }
     $Report=Join-Path $Destination 'console-test.txt'
     if (Test-Path $Report) { Get-Content $Report;Remove-Item -LiteralPath $Report }
+    $Trace=Join-Path $Destination 'engine-test.txt'
+    if(Test-Path $Trace){Get-Content $Trace | Select-Object -Last 22}
     if ($Engine.HasExited) { throw "Program stopped unexpectedly, exit code $($Engine.ExitCode)." }
     if ($Panel.ExitCode -ne 0) {throw "Console test failed with code $($Panel.ExitCode)."}
     $Name='TallyStudio.P2.Test.'+[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -34,6 +36,8 @@ try {
     if($null -ne $Pipe){$Pipe.Dispose()}
     if($null -ne $Panel -and !$Panel.HasExited){$Panel.Kill();$Panel.WaitForExit()}
     if(!$Engine.HasExited){
+        $Engine.Refresh()
+        Write-Host "Closing test output $($Engine.MainWindowHandle)"
         $null=$Engine.CloseMainWindow()
         if(!$Engine.WaitForExit(7000)){$Engine.Kill();$Engine.WaitForExit();throw 'Engine shutdown timeout'}
     }

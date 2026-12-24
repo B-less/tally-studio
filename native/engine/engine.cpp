@@ -1,4 +1,5 @@
 #include "win.hpp"
+#include <fstream>
 namespace tally {
 Source::Source(GPU& g):gpu(g),frames([&g]{
     auto slot=std::make_shared<Frame>();
@@ -50,6 +51,7 @@ Json Engine::execute(const Request& r){
     const int index=r.source=="camera"?1:2;
     Source& source=index==1?cam:file;
     watching=now();
+    if(warpProbe)std::ofstream("engine-test.txt",std::ios::app)<<"Received "<<r.id<<" at "<<now()<<" render "<<rendered.load()<<"\n";
     try{
         switch(r.op){
         case Op::Status:break;
@@ -89,6 +91,7 @@ Json Engine::execute(const Request& r){
     Mixer snapshot;
     Tick t=now();
     {std::lock_guard guard(state);mixer.advance(t);snapshot=mixer;}
+    if(warpProbe)std::ofstream("engine-test.txt",std::ios::app)<<"Ready "<<r.id<<" at "<<now()<<" render "<<rendered.load()<<"\n";
     const char* names[]={"black","camera","file","orbit","dusk"};
     return {{"v",1},{"id",r.id},{"ok",error.empty()},{"error",error},
         {"adapter",gpu.adapter},{"filePath",filePath},{"camera",cam.snapshot()},{"file",file.snapshot()},

@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private Project? pendingSave;
     private int tab,channel,scene=3,slot;
     private Button? moveA,moveB;
+    private TextBlock? cameraDetail,fileDetail;
     private static Brush Paint(string color){
         var brush=(SolidColorBrush)new BrushConverter().ConvertFromString(color)!;brush.Freeze();return brush;
     }
@@ -86,7 +87,7 @@ public partial class MainWindow : Window
             await client.Connect();
             var r=await client.Send();
             recovery=null;
-            if(!App.Probe&&r.Camera.State=="closed"&&r.File.State=="closed"&&r.Mix.Pg==0&&r.Mix.Pv==3&&r.Presented<180){
+            if(!App.Probe&&r.Camera.State=="closed"&&r.File.State=="closed"&&r.Mix.Pg==0&&r.Mix.Pv==3){
                 foreach(string name in new[]{Project.Recovery,Project.Recovery+".bak"}){
                     try{Project.Read(name);recovery=name;break;}catch{}
                 }
@@ -139,8 +140,9 @@ public partial class MainWindow : Window
             rims[i].BorderBrush=accent;Mark(tiles[i],m.Pg==i||m.Pv==i,accent);
         }
         CameraOpen.ToolTip=r.Camera.Summary;Choose.ToolTip=r.File.Summary;
-        if(r.Camera.State=="error"||r.File.State=="error")
-            Note.Text=string.Join("   ",new[]{r.Camera.Detail,r.File.Detail}.Where(x=>x!=""));
+        if(cameraDetail!=null)cameraDetail.Text="Camera   "+r.Camera.Summary;
+        if(fileDetail!=null)fileDetail.Text="Video   "+r.File.Summary;
+        ErrorText.Text=string.Join("   ",new[]{r.Camera.Detail,r.File.Detail}.Where(x=>x!=""));
         for(int i=0;i<4;i++){
             var k=m.Keys[i];keys[i].Content=Effects[k.Effect];keys[i].ToolTip=$"Preset {i+1}  •  {k.Ms} ms";
             Mark(keys[i],m.Selected==i,Lilac);
@@ -178,6 +180,7 @@ public partial class MainWindow : Window
             ShowReply(s,edit);
         }catch(Rejected ex){Note.Text=ex.Message;}
         catch(Exception ex){
+            if(App.Probe) File.AppendAllText(Path.Combine(AppContext.BaseDirectory,"console-test.txt"),ex.ToString()+"\n");
             poll.Stop();client.Dispose();wall.Dispose();state=null;connected=false;
             Signal.Text="Engine disconnected";Signal.Foreground=Rose;Note.Text=ex.Message;
         }finally{busy=false;gate.Release();if(!closed)Enable();}

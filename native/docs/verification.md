@@ -1,31 +1,33 @@
-# Phase 1 verification
+# Phase 2 verification
 
-## Observed during implementation
+## Repeatable checks
 
-| Check | Result |
+Use the build commands in [the project README](../README.md). The Windows workflow in `.github/workflows/native-windows.yml` stops on a failed compile, test or installer probe. Check the run for the exact commit before relying on an artifact.
+
+| Test | Coverage |
 |---|---|
-| CMake, Ninja and GNU C++ 14.2, Release mode, Linux | All five CTest groups passed. |
-| AddressSanitizer and UndefinedBehaviorSanitizer | Each group passed five runs with leak detection disabled. LeakSanitizer itself failed to start in this environment. No leak conclusion is possible. |
-| C++ engine translation units | Compiled individually into six x86-64 Windows COFF objects with Zig 0.14.1's Clang and MinGW headers, nlohmann JSON 3.12.0 and upstream FFmpeg 8.1.2 headers. The header check used local little-endian x64 AV configuration macros. No Windows executable was linked. |
-| WPF and PowerShell | C# and PowerShell syntax trees parsed without errors. XAML and project XML were well formed. No Microsoft C# compiler, WPF XAML compiler or PowerShell runtime was available. |
-| Test media | FFprobe reported H.264 1280 × 720, 30 frames per second, 360 frames and 4:2:0. FFmpeg decoded the file on Linux. The Windows GPU route remains untested. |
+| clock, framing | Integer deadlines through eight simulated hours, aspect fit and invalid geometry |
+| pool, concurrency | Held leases, bounded allocation, 100,000 publications and reader consistency |
+| protocol | Request shape, invalid operations, size and local path checks |
+| buses | Cut, T-bar endpoints, interrupted blackout, Auto completion and monitor throttling |
+| layers | Ten slots, A/B movement, reversal and duplicate-source matching for Merge |
+| overlays | Eight independently configured channels and interrupted motion |
+| projects | All effect IDs, nested wire round trip, invalid crop and bounds checks |
+| gpu_pixels | Compiled HLSL rendered by WARP. Checks RGB and alpha on actual output pixels, transition directions, generated graphics, layer 10, overlay 8 and blackout |
+| installed probes | Install into a temporary directory, check the binary hashes, load the installed runtime, construct WPF and run the separate console and engine checks before removal |
 
-The timing test checks absolute deadlines through eight simulated hours. It does not run for eight hours. The pool tests exercise bounded allocation, held leases and 100,000 concurrent publications. The protocol tests check valid commands, version, size limits, source names and rejection of URL and UNC paths. Frame geometry tests check landscape, portrait, 4:3 and invalid dimensions.
+The WARP mode is for isolated tests only. It does not open real camera or video devices. Readback of the program texture exists only in the graphics test executable. A passing test does not establish the visual quality of every frame, actual display timing or hardware throughput.
 
-## Windows acceptance sequence
+## On a Windows production machine
 
-1. Run the README build commands. Confirm all five tests pass, the desktop publishes, the DLLs are copied and both applications launch. Record the Windows version, GPU, driver, camera mode and display refresh rate.
-2. With the applications closed, run the basic Windows smoke script. It starts an isolated engine, routes the included clip, detaches and reconnects. Its checks require D3D11VA frames and advancing presentation counts. Closing the temporary Program window is part of script cleanup. The script does not terminate an existing studio.
-3. Repeat with `-Camera`. Check whether the reported camera path is a DXGI surface or an upload. Inspect the moving picture for correct orientation, black levels and chroma. Record the negotiated resolution. A visible 60 Hz window can repeat a 30 fps camera frame twice.
-4. Run the WPF panel and route the camera. In Task Manager end only Tally.Desktop.exe. Verify visible motion continues for 60 seconds. Start the panel again and confirm its Program label and cumulative counters match the running engine. No duplicate engine should appear.
-5. Save a project with a clip and the camera enabled. Close Program, relaunch the panel and verify the recovery prompt appears before opening the camera. Test recovery, a project with an unsupported version, a moved clip, and a damaged recovery file with a valid backup. Check that a known missing file is reported before replacing active sources.
-6. Unplug a test camera, try a corrupt file, and try an unsupported codec. Expect a visible source error. Verify the other source can still be selected. Capture-driver recovery can vary. Verify that the camera is released after closing Program.
-7. For an eight-hour soak, use `-Camera -SoakMinutes 480`. Leave the window visible with Windows sleep disabled for the test. Inspect the generated CSV for persistent growth after warmup in private bytes or handles, stalled frames, missed deadlines, pool misses and busy presents. Measure dedicated GPU memory separately using Windows Performance Monitor or GPUView. The script checks capture progress and records samples. It cannot certify a flat memory trend on its own.
+1. Log the GPU, driver, display refresh rate, Windows build and version of this package. Keep Program visible for cadence measurements. After startup, compare the change in missed deadlines and busy counts over a minute. Move the output window, minimize it and check the counters separately. A requested 60 Hz is independent of camera frame rate.
+2. Follow [Quick start](install.md). Check that clicking a source changes Preview only. Cut twice. Run all four presets and configure each remaining effect. Pause the T-bar at half, return to zero, then complete a full move. Try Auto from halfway. Verify switching occurs exactly once. Toggle blackout twice with all eight channels active.
+3. Import a numbered transparent PNG sequence. Check that an invalid sequence leaves the previous stinger usable. Set the switch percentage to a fully opaque frame. For a merge, place Dusk in a small rectangle on Orbit, cue Dusk and transition using Merge. Check the matching image expands toward the full frame.
+4. In **Layers**, set slot 10 to Visible. Rotate, crop, move and resize it. Make layouts A and B distinct and use both move keys. Verify layering order by overlapping channels 1 and 8. Test differing entry and exit durations. Check that the file and camera still work after changing scenes.
+5. Run the hardware smoke script from the README. Confirm real D3D11VA decode of the bundled moving clip and the selected camera mode. Confirm motion, orientation, color, signal loss and recovery after a disconnection. Some devices return host-memory samples. Test a corrupt file and an unavailable camera.
+6. Close only the desktop panel, verify visible motion continues and launch it again. On a test system repeat with Task Manager ending only Tally.Desktop.exe. Check that the desktop shows current engine settings and counters. Save a project, close both processes and test Recover. Try version 1 JSON, missing media, invalid layouts and a damaged recovery file with a valid backup.
+7. For a real eight-hour run, use the 480-minute camera script from the README. Keep the test output visible. Inspect private bytes, handles, frame progress, pool misses, missed deadlines and busy counts after warm-up. Measure dedicated GPU memory separately. The CSV does not certify a flat trend.
 
-## Unverified or limited
+## Limits
 
-- No Windows SDK build, import-library link, runtime DLL loading, WPF launch, project restore, named-pipe handshake, camera, GPU decode, live output or soak was executed on Windows.
-- A hardware device with video processing is required. No WARP or CPU file decoding fallback is implemented. A device removal can terminate the engine. An unresponsive camera driver can delay shutdown.
-- The clock targets 1080p60. The message loop can be delayed by modal window moves and resizes. Display refresh, occlusion and the desktop compositor affect observed cadence. Avoid moving or maximizing Program during a measurement. Maximizing can stretch the displayed image on a non-16:9 screen.
-- This build targets progressive SDR sources with square pixels. Use ordinary local H.264 MP4, 8-bit 4:2:0, for the baseline. It does not implement HDR tone mapping, rotated-file metadata, non-square pixel correction, seeking, looping, audio, automatic adapter selection or signed distribution.
-- Multi-camera throughput, 4K delivery, A/V drift and the full eight-hour reliability requirement remain unverified. Additional phases require separate acceptance tests.
+Production requires a D3D11 hardware video device, same-adapter resource sharing, square-pixel progressive SDR video and a supported hardware decoder. Use H.264 8-bit 4:2:0 MP4 as a baseline. Device removal can stop the engine. Driver shutdown may stall. Maximizing the independent output on a non-16:9 screen can stretch it. No HDR, seeking, looping, explicit multi-adapter selection or automatic GPU recovery is implemented. Program is a local window. 4K, four cameras, audio synchronization, eight-hour stability and production performance require separate validation.

@@ -66,6 +66,7 @@ void run(HINSTANCE instance,bool warp){
             try{
                 Apartment mta;
                 DeadlineTimer timer;Cadence cadence;Tick epoch=now();
+                if(warp)cadence.rate={8,1};
                 HANDLE waits[]={stop.value,nullptr};
                 while(WaitForSingleObject(stop.value,0)==WAIT_TIMEOUT){
                     if(cadence.poll(now()-epoch)){

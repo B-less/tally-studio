@@ -35,7 +35,7 @@ bool transfer(HANDLE pipe,HANDLE stop,HANDLE event,char* data,DWORD capacity,DWO
     OVERLAPPED ov{};ov.hEvent=event;ResetEvent(event);
     BOOL done=writing?WriteFile(pipe,data,capacity,&count,&ov):ReadFile(pipe,data,capacity,&count,&ov);
     if(done)return count>0;
-    return GetLastError()==ERROR_IO_PENDING&&finish(pipe,ov,stop,3000,count)&&count>0;
+    return GetLastError()==ERROR_IO_PENDING&&finish(pipe,ov,stop,15000,count)&&count>0;
 }
 void client(Engine& engine,HANDLE pipe,HANDLE stop,HANDLE event){
     std::string pending;char chunk[4096];

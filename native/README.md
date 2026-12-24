@@ -1,51 +1,46 @@
-# Tally Studio • Phase 1
+# Tally Studio 2
 
-A Windows x64 video engine with an independent WPF control panel. The engine can open the first camera and one movie concurrently. Its Program window displays one selected source at a time. The working format is 1920 × 1080 progressive SDR at a nominal 60 Hz. The application starts on black.
+Windows x64 • Phase 2 • Video switcher
 
-This source edition is independent of the previous web implementation. No existing project files, reference photos, third-party product artwork, vendor binaries or credentials are bundled. The 12-second test movie contains a generated moving test pattern.
+**[Start here](docs/install.md)** for installation and a first cut using the two built-in moving sources. No camera or video file is needed to try the switcher. [Architecture and engine messages](docs/architecture.md) cover the rendering and control paths. [Verification](docs/verification.md) covers automated and hardware checks.
 
-## Build on Windows
+## Capabilities
 
-Use 64-bit Windows 11 with Media Foundation, current GPU drivers, hardware D3D11 video processing and D3D11VA decoding. An N edition needs the matching Media Feature Pack. For camera tests, enable desktop camera access in Windows privacy settings.
+- Original WPF console with GPU-fed Preview and Program, raw input thumbnails and an independent Program window. One Media Foundation camera, one FFmpeg D3D11VA video, black, Orbit and Dusk.
+- Cut, Auto, manual T-bar, four editable effect presets and fade to black. Fade, wipe, slide, fly, zoom, cube, merge and an alpha stinger with an adjustable switch point.
+- Eight independently timed overlays with border, size, position and motion settings. Each input has a base plus ten raw-source layers, crop and rotation with animated moves between two layouts.
+- JSON project version 2 and local recovery with a backup. Phase 1 JSON opens through **Open project**. Switching and live rendering continue if the desktop panel is closed.
 
-Install Visual Studio 2022 17.14 with the Desktop development with C++ workload, MSVC v143 x64 and a current Windows SDK, Git, CMake 3.24+ and the x64 .NET 10 SDK. Use the .NET CLI for WPF. The build script uses the Visual Studio 2022 generator only for the C++ targets. Read [dependencies and licensing](docs/dependencies.md) before building or distributing.
+This is a development build. Audio, recording, streaming, replay and external control belong to later phases. The 1920 × 1080 at 60 Hz clock is a target. Measure sustained throughput on your hardware.
 
-Extract to a short local path such as `C:\src\Tally-Studio-Phase1`. Run the following from that folder in PowerShell. The dedicated vcpkg path should be unused on the first run. No administrator rights are required for this checkout.
+## Windows build and installer
 
-```powershell
-$Vcpkg = Join-Path $env:USERPROFILE 'tally-vcpkg-2026-06-24'
-git clone --depth 1 --branch 2026.06.24 https://github.com/microsoft/vcpkg.git $Vcpkg
-& "$Vcpkg\bootstrap-vcpkg.bat" -disableMetrics
-powershell.exe -NoProfile -File .\scripts\build.ps1 -VcpkgRoot $Vcpkg
-```
-
-The first build fetches and compiles FFmpeg. Reuse the final build command with the same checkout for subsequent builds. Keep the whole `out\Phase1` folder together. If script execution is restricted, follow the individual commands in [manual build](docs/build.md).
-
-## First run
+Install Git, Visual Studio 2022 with Desktop development with C++, Windows SDK, CMake 3.24+, .NET 10 SDK x64 and Inno Setup 6. Read [dependency and licensing notes](docs/dependencies.md) before building or distributing. The commands use PowerShell 7 and a clean checkout. When starting inside the native folder, skip the first two lines.
 
 ```powershell
-.\out\Phase1\Tally.Desktop.exe
+git clone --single-branch --branch native/phase2-windows https://github.com/B-less/tally-studio.git tally-phase2
+Set-Location .\tally-phase2\native
+$V = Join-Path $env:USERPROFILE 'tally-vcpkg-phase2'
+git clone --depth 1 --branch 2026.06.24 https://github.com/microsoft/vcpkg.git $V
+& "$V\bootstrap-vcpkg.bat" -disableMetrics
+Add-Content "$V\triplets\x64-windows.cmake" -Value @('','set(VCPKG_BUILD_TYPE release)')
+.\scripts\build.ps1 -VcpkgRoot $V -SelfContained
+ctest --test-dir build\win64 -C Release --output-on-failure
+.\scripts\package.ps1
+Get-FileHash .\out\Installer\TallyStudio-Phase2-Setup-x64.exe -Algorithm SHA256
+.\out\Phase2\Tally.Desktop.exe
 ```
 
-1. The control panel attaches to an existing engine or launches its sibling executable. Leave the separate Program window visible.
-2. Choose **Open video** and select `tests\motion.mp4`. Playback starts when the file opens. Once the first frame is available, choose **Send to Program**. At end of file the final frame remains available. Open the clip again to restart it.
-3. Choose **Open first camera**. Wait for a format and increasing frame count. Choose **Send to Program** on the camera row. Closing a selected input returns Program to black.
-4. Use **Save as** to write a version 1 project. **Open project** and **Recover** ask before replacing sources. Recovery restarts a movie from the beginning and reopens the first enumerated camera. It does not resume the exact frame or identify a physical camera by serial number.
-5. Close the control panel. The engine and any opened camera continue to operate. Launch the panel again to reconnect. **Close the Program window to stop the engine and release capture.**
+Only modify the triplet in a fresh dedicated vcpkg clone. On later builds reuse it and start at the build script. The packaged executable and adjacent checksum are in `out\Installer`. The automated Windows build also installs to a temporary directory and runs the installed probes. [Manual development build](docs/build.md) covers the framework-dependent alternative.
 
-## Tests
+## Hardware tests
 
-Run after building, with both applications closed. Permit camera use only for the optional camera runs.
+Close the studio before each test. Keep the Program window visible. The camera checks open the first video device.
 
 ```powershell
-ctest --test-dir .\build\win64 -C Release --output-on-failure
-powershell.exe -NoProfile -File .\tests\windows-smoke.ps1
-powershell.exe -NoProfile -File .\tests\windows-smoke.ps1 -Camera
-powershell.exe -NoProfile -File .\tests\windows-smoke.ps1 -Camera -SoakMinutes 480
+.\tests\windows-smoke.ps1
+.\tests\windows-smoke.ps1 -Camera
+.\tests\windows-smoke.ps1 -Camera -SoakMinutes 480
 ```
 
-See [verification and remaining work](docs/verification.md) for acceptance criteria, manual crash checks and actual results. See [architecture and messages](docs/architecture.md) for all file roles and the pipe contract.
-
-## Scope
-
-The control panel exposes source routing only. Preview, transitions and layers begin in Phase 2. Phase 1 is video-only. Audio continuity, encoding, credentials, stream destinations, controllers, scheduled tasks and installers are outside this build. The four-camera, 4K, A/V sync and eight-hour targets are unverified.
+The soak script creates a CSV of counters and process measurements. Review the trend after warm-up. It cannot certify stability by itself.
