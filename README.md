@@ -31,7 +31,7 @@ FFmpeg is a separate program under the GNU GPL v3. Its licence and source link a
 
 ## The studio window
 - **Top:** Preview (orange) and Program (green), with Auto, Cut, four quick transitions, fade to black (FTB), overlay buttons 1-8, the T-bar, and the transition and its length between them. The small arrow beside a quick transition changes it. The full-screen tally light on phones stays red for on air and green for preview.
-- **Middle:** the inputs, each with Close, Cut, GO, playback, its own overlay buttons 1-8 and a cog for its settings, beside the audio mixer. Filter by Live, Media, Graphics or Audio, and set the tile size. Give an input a colour label with the dot on its tile, then click that colour above the tiles to show only those. Tiles with sound have a level meter. **Audio Mixer** shows or hides the mixer.
+- **Middle:** the inputs, each with Close, Cut, GO, playback, its own overlay buttons 1-8 and a cog for its settings, beside the audio mixer. Filter by Live, Media, Graphics or Audio, and set the tile size. Give an input a colour label with the dot on its tile, then click that colour above the tiles to show only those. Tiles with sound have a level meter. Right-click a tile to fold it to a thin strip with its number and name, and right-click again to open it. **Audio Mixer** shows or hides the mixer.
 - **Bottom:** Add Input; record, external output, stream and MultiCorder, each with its settings cog on the left; the Transitions, Replay and Overlay drawers; draw, scopes and snapshot. The line underneath shows output size, frame rate, render time, computer CPU, free disk space and what is connected.
 
 ## The canvas

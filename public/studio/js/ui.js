@@ -77,8 +77,8 @@ export function buildUI(hooks) {
   // cards
   const cards = $('#cards');
   cards.addEventListener('click', onCardClick);
-  cards.addEventListener('dblclick', e => { const c = e.target.closest('.card'); if (c && e.target.closest('.thumb')) sw.setProgram(c.dataset.id); });
-  cards.addEventListener('contextmenu', e => { const c = e.target.closest('.card'); if (c) { e.preventDefault(); editInput(getInput(c.dataset.id), false); } });
+  cards.addEventListener('dblclick', e => { const c = e.target.closest('.card'); if (c && e.target.closest('.thumb, .folded')) sw.setProgram(c.dataset.id); });
+  cards.addEventListener('contextmenu', e => { const c = e.target.closest('.card'); const inp = c && getInput(c.dataset.id); if (inp) { e.preventDefault(); inp.folded = !inp.folded; changed(); } });
   setupDrag(cards);
   buildFilters();
   buildMaster();
@@ -104,7 +104,7 @@ function cardHtml(inp) {
   }
   if (inp.type === 'list' || inp.type === 'photos') extra = `<div class="cextra">${inp.type === 'photos' ? '<button class="cb" data-a="play" title="Play or pause">&#9654;</button>' : ''}<button class="cb" data-a="prev">Prev</button><button class="cb" data-a="next">Next</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
   return `<div class="chead"><span class="num"></span><span class="cname"></span><button class="cg ctag" data-a="tag" title="Colour label" aria-label="Colour label"><i></i></button></div>
-    <div class="thumb" title="Click: preview. Double-click: cut to program."><canvas width="192" height="108"></canvas><span class="ttype">${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}</span>
+    <div class="thumb" title="Click: preview. Double-click: cut to program. Right-click: fold the tile."><canvas width="192" height="108"></canvas><span class="ttype">${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}</span>
     ${vid ? '<div class="prog" data-a="seek"><i></i></div><span class="ptime"></span>' : ''}${AV_TYPES.includes(inp.type) ? '<div class="tmeter"><i></i></div>' : ''}</div>
     <div class="cbtns">
       <button class="cb" data-a="close" title="Remove this input">Close</button><button class="cb wide" data-a="cut" title="Cut to program">Cut</button><button class="cb" data-a="go" title="GO: ${inp.go ? 'run this input\'s GO actions' : 'preview this input and run the transition'}">GO</button>
@@ -113,7 +113,7 @@ function cardHtml(inp) {
       ${inp.ptz && inp.ptz.on ? '<button class="cb" data-a="ptz" title="PTZ camera control">PTZ</button>' : ''}
       ${live}
     </div>
-    <div class="ovk" role="group" aria-label="Overlays">${S.ovl.map((_, i) => `<button class="cb" data-a="o${i}" title="Overlay ${i + 1} on or off (Shift: cut)">${i + 1}</button>`).join('')}<button class="cg" data-a="edit" title="Input settings (or right-click the tile)" aria-label="Input settings">&#9881;</button></div>${extra}`;
+    <div class="ovk" role="group" aria-label="Overlays">${S.ovl.map((_, i) => `<button class="cb" data-a="o${i}" title="Overlay ${i + 1} on or off (Shift: cut)">${i + 1}</button>`).join('')}<button class="cg" data-a="edit" title="Input settings" aria-label="Input settings">&#9881;</button></div>${extra}`;
 }
 /* show one kind of input at a time */
 const KINDS = {
@@ -217,7 +217,8 @@ function refreshCards(tl) {
     const r = cardRefs.get(inp.id); if (!r) return;
     const onP = tl.pgm.has(inp.id), onV = tl.pvw.has(inp.id) && !onP;
     r.el.classList.toggle('pgm', onP); r.el.classList.toggle('pvw', onV);
-    r.el.classList.toggle('hidden', !inKind(inp));
+    r.el.classList.toggle('hidden', !inKind(inp)); r.el.classList.toggle('folded', !!inp.folded);
+    r.el.title = inp.folded ? `${inp.name}. Click: preview. Double-click: cut to program. Right-click: open the tile.` : '';
     r.el.style.setProperty('--t', TAGS[inp.tag] ? TAGS[inp.tag][1] : 'transparent'); r.el.classList.toggle('tagged', !!TAGS[inp.tag]);
     r.num.textContent = k + 1;
     r.name.textContent = inp.name + (inp.rt.status && inp.rt.status !== 'Connecting' ? '' : '');
@@ -238,7 +239,7 @@ function onCardClick(e) {
   const c = e.target.closest('.card'); if (!c) return;
   const inp = getInput(c.dataset.id); if (!inp) return;
   const btn = e.target.closest('[data-a]');
-  if (!btn) { if (e.target.closest('.thumb')) sw.setPreview(inp.id); return; }
+  if (!btn) { if (e.target.closest('.thumb, .folded')) sw.setPreview(inp.id); return; }
   const a = btn.dataset.a;
   const T = inp.title;
   if (/^l[vr]:/.test(a)) {
@@ -284,7 +285,7 @@ function setupDrag(cards) {
   });
 }
 export function renderThumbs(t) {
-  for (const inp of S.inputs) { const r = cardRefs.get(inp.id); if (r) renderThumb(r.ctx, inp, t); }
+  for (const inp of S.inputs) { const r = cardRefs.get(inp.id); if (r && !inp.folded) renderThumb(r.ctx, inp, t); }
 }
 
 /* ====================================================================== */
@@ -1406,7 +1407,7 @@ function helpDialog() {
     <tr><td><kbd>F</kbd> / <kbd>X</kbd></td><td>Full-screen program / external output window</td></tr>
     <tr><td><kbd>A</kbd></td><td>Add input</td></tr>
   </table>
-  <p>Drag the T-bar and faders, or focus them and use the arrow keys. Double-click a fader to reset it to 0 dB. Right-click an input to edit it. Shift-click an overlay number on an input to cut it on without a fade.</p>
+  <p>Drag the T-bar and faders, or focus them and use the arrow keys. Double-click a fader to reset it to 0 dB. Right-click an input to fold it to a thin strip, and again to open it; its cog opens the settings. Shift-click an overlay number on an input to cut it on without a fade.</p>
   <h2>HTTP function API</h2>
   <p>Call <code>http://this-computer:${location.port}/api/?Function=Name&amp;Input=3&amp;Value=…</code>. Inputs can be a number, a name or an id. <code>/api/state</code> returns the full state as JSON and <code>/api/tally</code> returns which inputs are on program and preview, which suits DIY tally lights.</p>
   <ul class="fnlist">${fns.map(f => `<li>${esc(f)}</li>`).join('')}</ul>

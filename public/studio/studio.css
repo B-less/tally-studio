@@ -112,8 +112,16 @@ body{overflow:hidden}
 
 /* ---------- inputs ---------- */
 .bin{grid-area:bin;min-width:0;min-height:0;display:flex;flex-direction:column}
-.cards{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,var(--tile,208px));gap:4px;align-content:start;align-items:start;padding:2px}
+.cards{flex:1;min-height:0;overflow:auto;display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;align-items:flex-start;padding:2px}
+.card,.addcard{flex:0 0 var(--tw,var(--tile,208px));min-width:0}
 .card{background:#262E34}
+/* right-click folds a tile to a strip: number on top, name reading upwards */
+.card.folded{flex-basis:26px;align-self:stretch;min-height:142px;display:flex;cursor:pointer}
+.card.folded>:not(.chead){display:none}
+.folded .chead{flex:1;flex-direction:column;height:auto;gap:4px;padding-bottom:6px}
+.folded .num{flex:0 0 26px;align-self:stretch}
+.folded .cname{flex:1 1 0;min-height:0;writing-mode:vertical-rl;transform:rotate(180deg);line-height:26px}
+.folded .ctag{display:none}
 .card.drag{opacity:.4} .card.over{outline:2px solid #fff}
 .chead{display:flex;align-items:center;gap:7px;height:26px;overflow:hidden;background:var(--cap)}
 .card.pgm .chead{background:var(--pgm)} .card.pvw .chead{background:var(--pvw)}
@@ -126,7 +134,8 @@ body{overflow:hidden}
 .thumb:has(.tmeter) .prog{right:7px} .thumb:has(.tmeter) .ptime{right:11px}
 .ctag i{display:block;width:11px;height:11px;margin:auto;border-radius:50%;border:1.5px solid rgba(255,255,255,.55);background:var(--t)}
 .tagged .ctag i{border-color:rgba(0,0,0,.45)}
-.tagged .thumb{border-top:3px solid var(--t)}
+.tagged .chead{box-shadow:inset 0 -3px 0 var(--t)}
+.tagged.folded .chead{box-shadow:inset 3px 0 0 var(--t)}
 .tagbar{display:flex;gap:2px}
 .tagbar button,#tagpop button:not(.none){width:23px;height:21px;border:0;background:var(--t);cursor:pointer;padding:0}
 .tagbar button:disabled{opacity:.35;cursor:default}
@@ -255,7 +264,7 @@ input.fader::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:15px
   .masterbox :is(.cb,select){grid-column:2}
 }
 /* short screens: smaller tiles, so a whole tile with its Cut and GO buttons fits; the size slider still applies */
-@media (max-height:760px) and (min-width:901px){.cards{grid-template-columns:repeat(auto-fill,calc(var(--tile,208px) * .85))}}
+@media (max-height:760px) and (min-width:901px){.cards{--tw:calc(var(--tile,208px) * .85)}}
 
 /* ---------- dialogs extras ---------- */
 .typegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
