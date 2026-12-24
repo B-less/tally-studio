@@ -5,7 +5,7 @@ A live production studio that runs on this computer, with a phone/tablet control
 The hardware-style **Tally Switcher** is a separate app (in the `TallySwitcher` folder next to this one). It finds this studio over Wi-Fi and controls it. See its README.
 
 ## Start
-Install with `TallyStudio-Setup-1.3.0.exe`, or run `TallyStudio-Portable-1.3.0.exe` without installing. Then open **Tally Studio** from the Start menu or the desktop. It is a normal Windows app: one window with the studio, menus, and its own windows for External output, multiview and the vertical output. Closing the window stops the studio (it asks first if you are recording or streaming).
+Install with `TallyStudio-Setup-2.2.0.exe`, or run `TallyStudio-Portable-2.2.0.exe` without installing. Then open **Tally Studio** from the Start menu or the desktop. It is a normal Windows app: one window with the studio, menus, and its own windows for External output, multiview and the vertical output. Closing the window stops the studio (it asks first if you are recording or streaming).
 
 - **Your files:** settings (`config.json`), media, recordings and projects are kept in `C:\Users\<you>\Tally Studio`. **File** opens each folder. To keep them on another disk, set the Windows environment variable `TALLY_DATA` to a folder there and restart the app.
 - **Phones and tablets:** **Connect > Phones, Tablets and Switchers** shows the addresses. If Windows Firewall would block phones (it does when your Wi-Fi is set to Public), Tally Studio offers to allow them when it starts; you can also use **Connect > Allow Phones Through Windows Firewall**. The rule is for Tally Studio's ports (8088 and 8443), only from your own network, so it keeps working for the portable app, which runs from a new folder every time.
@@ -18,7 +18,7 @@ Without the app, the studio also runs as a plain server: `start.bat` or `node se
 ## Controller on Android, iPad and iPhone
 The studio runs on the PC. Phones and tablets control it over Wi-Fi with **Tally Remote**: switching, T-bar, transitions, overlays, audio, titles, media, record/stream, replay and tally lights.
 
-- **Android:** install `TallyRemote.apk` (from GitHub, see below, or build it in `android/`). It finds the studio on the Wi-Fi by itself and goes straight back to it next time. **Tally light** turns the screen red or green for one camera; **Back** returns to the studio list. Android asks you to allow installing apps from your browser or file manager the first time.
+- **Android:** install `TallyRemote.apk` (from GitHub, see below, or build it in `android/`). It finds the studio on the Wi-Fi by itself and goes straight back to it next time. **Tally light** turns the screen red (on air) or amber (Preview) for one camera; **Back** returns to the studio list. Android asks you to allow installing apps from your browser or file manager the first time.
 - **iPad and iPhone:** open `http://<PC address>:8088/remote/` in Safari (the address is in the studio's Connect window), tap **Share**, then **Add to Home Screen**. It opens full screen with its own icon, like an app.
 - Any other phone, tablet or computer: open the same address in a browser.
 
@@ -36,9 +36,16 @@ Every push to `main` is built and published as a release of this repository, wit
 FFmpeg is a separate program under the GNU GPL v3. Its licence and source link are installed next to it in `resources\ffmpeg`; keep them there if you share the app.
 
 ## The studio window
-- **Top:** Preview (orange) and Program (green), with Auto, Cut, four quick transitions, fade to black (FTB), overlay buttons 1-8, the T-bar, and the transition and its length between them. The small arrow beside a quick transition changes it. The full-screen tally light on phones stays red for on air and green for preview.
-- **Middle:** the inputs, each with Close, Cut, GO, playback, its own overlay buttons 1-8 and a cog for its settings, beside the audio mixer. Filter by Live, Media, Graphics or Audio, and set the tile size. Give an input a colour label with the dot on its tile, then click that colour above the tiles to show only those. Tiles with sound have a level meter. Right-click a tile to fold it to a thin strip with its number and name, and right-click again to open it. **Audio Mixer** shows or hides the mixer.
-- **Bottom:** Add Input; record, external output, stream and MultiCorder, each with its settings cog on the left; the Transitions, Replay and Overlay drawers; draw, scopes and snapshot. The line underneath shows output size, frame rate, render time, computer CPU, free disk space and what is connected.
+- **Top:** Preview (amber) and Program (red). Between them: Cut, Auto, four quick transitions, the transition and its length in milliseconds, Play in, Black and the T-bar. The small arrow beside a quick transition changes it. Phones use the same colours.
+- **Overlay row:** the eight overlay channels, each with its input's name and a cog. Red with ON means on air. Shift skips the fade; right-click empties a channel.
+- **Middle:** the inputs beside the audio mixer. Click a tile for Preview, double-click it for its settings, right-click to fold it to a strip. Each tile has Cut, Go, playback and overlays 1-8; the three dots hold rename, duplicate, replace, category and remove. Search by name or number, show one kind of input, or sort inputs into your own categories. Seeing fewer tiles never changes what is on air.
+- **Bottom:** Add input; record, stream, external output and MultiCorder, each with its settings; the Transitions, Replay and Overlay drawers; draw, scopes, snapshot and Lock. The line underneath shows real readings; click it for more. N/A means Windows gives no reading.
+- **Workspaces:** Standard, Compact, Audio, Sports replay, Graphics, Multi-monitor and Custom. Drag the line under the screens, the mixer's edge or the tile size to change one; the arrow beside the list puts it back. Layouts stay on this computer and are not part of a project.
+- **Lock** stops clicks and keys on this screen; controllers keep working. Hold it to unlock.
+- **Undo and redo** (Ctrl+Z, Ctrl+Y) change the setup, never what is on air.
+- **Studio keys:** Automate > Studio keys changes any built-in key, warns when two are the same, and exports or imports them. Your own shortcuts always win.
+
+More: [feature comparison](docs/FEATURE-COMPARISON.md), [test results](docs/TEST-RESULTS.md), [known limitations](docs/KNOWN-LIMITATIONS.md), [what changed for operators](docs/MIGRATION.md), [architecture](docs/ARCHITECTURE.md), [screenshots](docs/screenshots).
 
 ## The canvas
 Press **C**, click **Canvas** at the top, or click **Edit** above Preview. Choose what to edit in the list at the top left:
@@ -52,7 +59,7 @@ Press **C**, click **Canvas** at the top, or click **Edit** above Preview. Choos
 - **Layered virtual sets:** Add input > Virtual studio can bring in sets in the vMix format, from vMix on the same computer or from a folder. People sit behind the desk, videos play on the studio's screens, and the camera glides between shots with the buttons on the tile (Shift: cut) or `SetShot` in the API. The sets are copied to the `sets` folder in the data folder and are not part of this repository; check that their licence allows use outside vMix.
 - **vMix titles:** Add input > Title > vMix titles brings in GT (.gtzip) and older XAML titles, from vMix on the same computer, a folder or single files. Texts, pictures and the clock or countdown can be changed in the input's settings, on the phone's Titles tab, or with `SetText` (Field = the text's name). In an overlay a title uses its own entrance and exit, and its own animation when a text changes on air. The titles are copied to the `titles` folder in the data folder and are not part of this repository; check that their licence allows use outside vMix. QR codes need your own picture.
 - **T-bar:** pull it across for a transition by hand. It goes back to its start when the transition is done, here and on the phone.
-- **Overlay buttons:** green is on air; anything else is off. A small dot between Preview and Program marks an overlay that is off but still has an input loaded, ready to show again. Right-click the button to empty it.
+- **Overlay buttons:** red is on air; anything else is off. A small dot between Preview and Program marks an overlay that is off but still has an input loaded, ready to show again. Right-click the button to empty it.
 - **Overlays on Program:** place and size each overlay set to Placed.
 
 Changes are live, so a red label warns you when the thing you are editing is on air. Ctrl+Z undoes, Ctrl+Y redoes, arrow keys nudge.
@@ -109,7 +116,7 @@ The cog beside **Record** sets the quality, size, sound quality and file name. I
 
 ## Features
 - **Inputs:** camera, screen share, video, playlist, image, audio file, titles (lower third, ticker, scoreboard, countdown, headline), multi-layer scenes, colour, bars, clock, mic, remote guest, instant replay, and **network streams** (SRT, RTSP, RTMP, HLS, UDP, pulled through FFmpeg).
-- **Switching:** click for preview, double-click to cut, Cut/Auto, T-bar, next transition, 4 quick-play transitions, a GO button on each input. Transitions: Mix, Dip, Wipe (9 patterns), Push, Slide, V slide, Zoom, Fly, Cross zoom, Fly rotate, Cube, Cube zoom, Merge, Alpha fade, Stinger.
+- **Switching:** click for preview, Cut/Auto, T-bar, next transition, 4 quick-play transitions, a GO button on each input. Transitions: Mix, Dip, Wipe (9 patterns), Push, Slide, V slide, Zoom, Fly, Cross zoom, Fly rotate, Cube, Cube zoom, Merge, Alpha fade, Stinger.
 - **8 overlay channels** (full or picture-in-picture), each with its own transition (fade, cut, zoom, four slides or a stinger), "All off", fade to black.
 - **Picture:** chroma key (WebGL), zoom/pan, crop, rotate, mirror/flip, colour correction (brightness, contrast, saturation, hue, temperature), waveform and vectorscope (Scopes).
 - **Audio mixer:** fader, mute, solo, audio-follows-video, balance and meters per input; 7 extra buses (A–G) with their own faders; EQ, compressor, noise gate and delay per input; listen to master or any bus; mix-minus for guests.
