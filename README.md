@@ -62,7 +62,11 @@ Press **D** or click **Draw**, then draw on Program with a pen, highlighter, lin
 
 ## Videos from a web address
 
-In **Add Input > Video file** or **Audio file**, paste the address of the file (usually ending in .mp4, .webm or .mp3). **Add link** plays it over the internet and picks up again if the connection drops; **Download and add** saves it to the media folder first, which is safer for a live show. Input settings and playlists take links too. Dropbox and Google Drive share links are turned into direct ones, and .m3u8 links are added as a network stream. YouTube, Vimeo, Facebook and similar links open a web page, not a video file, so use **Screen share** for those.
+In **Add Input > Video file** or **Audio file**, paste the address of the file (usually ending in .mp4, .webm or .mp3). **Add link** plays it over the internet and picks up again if the connection drops; **Download and add** saves it to the media folder first, which is safer for a live show. Input settings and playlists take links too. Dropbox and Google Drive share links are turned into direct ones, and .m3u8 links are added as a network stream. YouTube, Vimeo, Facebook and similar links open a web page, not a video file, so add those as a **Web browser** input.
+
+## Web browser input
+
+**Add Input > Web browser** (desktop app only) shows any web page live, with its sound in the mixer: scores, maps, chat, donation alerts or web videos. In its settings, **Click and type in the page** opens the page in its own window so you can sign in, press play or scroll; closing that window leaves the page running. Sign-ins are remembered, separately from the rest of the app. Pages can't use the camera or microphone or download files. To see through a page's plain background, use **Chroma key**.
 
 ## Input settings
 

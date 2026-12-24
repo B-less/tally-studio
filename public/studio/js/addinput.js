@@ -8,13 +8,14 @@ import { SETS } from './sets.js';
 import { openLink, isStream } from './weblink.js';
 
 const GROUPS = {
-  Live: ['camera', 'screen', 'guest', 'netstream', 'delay'],
+  Live: ['camera', 'screen', 'web', 'guest', 'netstream', 'delay'],
   Media: ['video', 'list', 'image', 'photos', 'audiofile', 'replay'],
   Graphics: ['title', 'vset', 'scene', 'color', 'clock', 'bars', 'black'],
   Sound: ['audio']
 };
 const ABOUT = {
   camera: ['Webcam, capture card or virtual camera.', 'webcam usb capture card ptz'], screen: ['A whole screen, one window or a browser tab, with its sound.', 'desktop share powerpoint slides window'],
+  web: ['Any web page, live, with its sound: scores, maps, chat, donation alerts, web videos.', 'website internet page url link html youtube chrome alerts'],
   guest: ['Someone joins from a phone or laptop with a link. They hear the show without their own voice.', 'remote caller zoom interview'], netstream: ['SRT, RTSP, RTMP, HLS or UDP from a camera, an encoder or another PC.', 'ip camera srt rtsp rtmp hls'],
   delay: ['Shows program or another input up to 60 seconds late: a second look at a moment, or a safety delay.', 'late seconds instant'], video: ['One MP4, WebM or MOV file, from this computer or a web link.', 'clip movie mp4 stinger url link web internet online youtube'], list: ['Several videos played one after another.', 'vt clips movies'],
   image: ['PNG, JPG or WebP. Transparency is kept, so logos work as overlays.', 'logo picture png jpg'], photos: ['Many photos one after another, with a crossfade and a slow zoom.', 'slideshow pictures gallery images'], audiofile: ['MP3, WAV, AAC or OGG: music, jingles, sound effects.', 'music mp3 sound url link web'],
@@ -24,7 +25,7 @@ const ABOUT = {
   audio: ['A microphone or an audio interface, with no picture.', 'mic microphone line in']
 };
 const NAMES = { ...TYPES, vset: 'Virtual studio' };
-const PEOPLE = ['camera', 'guest', 'netstream', 'video', 'screen']; // inputs that can stand in front of a set
+const PEOPLE = ['camera', 'guest', 'netstream', 'video', 'screen', 'web']; // inputs that can stand in front of a set
 const SWATCHES = ['#0f5c6e', '#123a5a', '#1f5f43', '#7a3cc2', '#9c1f3f', '#c4552d', '#f0a000', '#33404a', '#f3f5f6', '#101418', '#00b140', '#0047bb'];
 const MEDIA = { video: 'video', image: 'image', audiofile: 'audio' };
 const DIRECT = ['bars', 'clock', 'black'];

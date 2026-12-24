@@ -4,7 +4,7 @@ export const TYPES = {
   camera: 'Camera', screen: 'Screen share', video: 'Video file', list: 'Video playlist', image: 'Image',
   title: 'Title', scene: 'Multi-layer scene', color: 'Colour', bars: 'Colour bars', clock: 'Clock',
   audio: 'Audio input (mic)', audiofile: 'Audio file', netstream: 'Network stream', guest: 'Remote guest', replay: 'Instant replay', black: 'Black',
-  photos: 'Photo slideshow', delay: 'Video delay'
+  photos: 'Photo slideshow', delay: 'Video delay', web: 'Web browser'
 };
 export const TITLE_TEMPLATES = {
   lower: 'Lower third', ticker: 'News ticker', score: 'Scoreboard', countdown: 'Countdown timer', headline: 'Headline card', canvas: 'Free design'
@@ -59,7 +59,7 @@ export const S = {
 function defaultName(type) {
   const n = S.inputs.filter(i => i.type === type).length + 1;
   const base = { camera: 'Camera', screen: 'Screen', video: 'Video', list: 'Playlist', image: 'Image', title: 'Title',
-    scene: 'Scene', color: 'Colour', bars: 'Bars', clock: 'Clock', audio: 'Mic', audiofile: 'Audio', netstream: 'Stream', guest: 'Guest', replay: 'Replay', black: 'Black', photos: 'Photos', delay: 'Delay' }[type] || 'Input';
+    scene: 'Scene', color: 'Colour', bars: 'Bars', clock: 'Clock', audio: 'Mic', audiofile: 'Audio', netstream: 'Stream', guest: 'Guest', replay: 'Replay', black: 'Black', photos: 'Photos', delay: 'Delay', web: 'Web page' }[type] || 'Input';
   return n > 1 ? `${base} ${n}` : base;
 }
 export function newInput(type, props = {}) {
@@ -67,7 +67,7 @@ export function newInput(type, props = {}) {
   const inp = {
     id: uid(), name: '', type, tag: '', folded: false, color: '#0f5c6e', src: null, srcName: '', url: '', ptz: null, go: '', triggers: [],
     loop: true, autoplay: true, restart: true, stopOff: true,
-    device: '', micDevice: '', withMic: true, camRes: '', camFps: 0,
+    device: '', micDevice: '', withMic: true, camRes: '', camFps: 0, webSize: '1280x720', webZoom: 1,
     layout: 'side', layers: [], bg: '#101418',
     list: { items: [], index: 0, loop: true },
     zoom: 1, panX: 0, panY: 0, rot: 0, flipH: false, flipV: false,
@@ -110,7 +110,7 @@ export function findInput(ref) {
   const low = s.toLowerCase();
   return S.inputs.find(i => i.id === s) || S.inputs.find(i => i.name.toLowerCase() === low) || null;
 }
-export const isVideoLike = inp => inp && ['camera', 'screen', 'video', 'list', 'guest', 'netstream'].includes(inp.type);
+export const isVideoLike = inp => inp && ['camera', 'screen', 'video', 'list', 'guest', 'netstream', 'web'].includes(inp.type);
 export const videoEl = inp => (inp && inp.rt.el && inp.rt.el.tagName === 'VIDEO') ? inp.rt.el : null;
 
 // which inputs are visible on program / preview (for tally lights and audio-follow-video)

@@ -404,7 +404,7 @@ export function drawSource(ctx, inp, x, y, w, h, t, depth = 0, raw = false) {
   if (!inp || depth > 3) return;
   if (!raw && inp.chroma.on && inp.type !== 'audio' && inp.type !== 'black') { ctx.drawImage(keyed(inp, t, depth), x, y, w, h); return; }
   switch (inp.type) {
-    case 'camera': case 'screen': case 'video': case 'list': case 'guest': case 'netstream': {
+    case 'camera': case 'screen': case 'video': case 'list': case 'guest': case 'netstream': case 'web': {
       const v = videoEl(inp);
       if (!v || v.readyState < 2 || !v.videoWidth) { placeholder(ctx, inp, x, y, w, h); return; }
       drawMedia(ctx, v, v.videoWidth, v.videoHeight, x, y, w, h, inp.type === 'camera' || inp.type === 'guest' ? 'cover' : 'contain', inp);

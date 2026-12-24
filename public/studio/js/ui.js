@@ -2,7 +2,7 @@
 import { S, TYPES, TITLE_TEMPLATES, STYLES, WIPES, LAYOUTS, OVL_TRANS, getInput, inputNum, tally, videoEl, isVideoLike, newInput } from './state.js';
 import { $, $$, esc, clamp, fmtDb, fmtTime, toast, changed, upload, friendly, download, stamp } from './util.js';
 import { A, hasAudio, ensureAudio, BUSES } from './audio.js';
-import { activate, teardown, togglePlay, seek, restart, nextItem, listDevices, needsGesture } from './media.js';
+import { activate, teardown, webPage, togglePlay, seek, restart, nextItem, listDevices, needsGesture } from './media.js';
 import * as sw from './switcher.js';
 import * as out from './outputs.js';
 import { renderThumb, pipRect, cdLeft, replayBuffered, vertical } from './render.js';
@@ -20,8 +20,8 @@ import { setupDrawing, refreshDrawing } from './telestrator.js';
 import * as auto from './automation.js';
 
 let H = {}; // hooks from main: addInput, removeInput, openClean, setResolution
-const AV_TYPES = ['camera', 'screen', 'video', 'list', 'audio', 'audiofile', 'guest', 'netstream', 'delay'];
-const PIC_TYPES = ['camera', 'screen', 'video', 'list', 'image', 'guest', 'netstream', 'photos', 'delay'];
+const AV_TYPES = ['camera', 'screen', 'web', 'video', 'list', 'audio', 'audiofile', 'guest', 'netstream', 'delay'];
+const PIC_TYPES = ['camera', 'screen', 'web', 'video', 'list', 'image', 'guest', 'netstream', 'photos', 'delay'];
 
 /* ====================================================================== */
 export function buildUI(hooks) {
@@ -119,7 +119,7 @@ function cardHtml(inp) {
 /* show one kind of input at a time */
 const KINDS = {
   all: ['All', null],
-  live: ['Live', ['camera', 'screen', 'guest', 'netstream', 'delay']],
+  live: ['Live', ['camera', 'screen', 'web', 'guest', 'netstream', 'delay']],
   media: ['Media', ['video', 'list', 'image', 'photos', 'replay']],
   gfx: ['Graphics', ['title', 'scene', 'color', 'bars', 'clock', 'black']],
   audio: ['Audio', ['audio', 'audiofile']]
@@ -527,6 +527,13 @@ export async function editInput(inp, isNew, tab) {
         ${sec('Playback')}${tog('fLoopList', inp.list.loop, 'Loop the playlist')}${tog('fAuto', inp.autoplay, 'Play when it goes on air')}${tog('fStopOff', inp.stopOff, 'Stop when it leaves Program', 'Turn off to keep it running off air, for a looping background.')}`;
       break;
     }
+    case 'web':
+      typeHtml = `<label class="lf">Address <input type="text" id="fPage" inputmode="url" value="${esc(inp.url)}" placeholder="https://example.com" autocomplete="off" spellcheck="false"></label>
+        <label class="lf">Page size <select id="fPageSize">${[['1280x720', '1280 x 720'], ['1920x1080', '1920 x 1080'], ['960x540', '960 x 540 (bigger text)'], ['1080x1920', '1080 x 1920 (upright)'], ['1080x1080', '1080 x 1080 (square)']].map(([v, l]) => opt(v, l, v === inp.webSize)).join('')}</select></label>
+        <label class="lf">Zoom <select id="fPageZoom">${[0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3].map(v => opt(v, Math.round(v * 100) + '%', v === inp.webZoom)).join('')}</select></label>
+        ${isNew ? '' : '<div class="lbtns"><button type="button" class="lbtn on" id="fPageUse">Click and type in the page</button><button type="button" class="lbtn" id="fPageBack">Back</button><button type="button" class="lbtn" id="fPageRe">Reload</button></div><p class="hint" id="fPageMsg" role="status">Opens the page in its own window, to sign in, press play or scroll. Viewers see what you do there if this input is on air. Close that window when you are done: the page keeps running.</p>'}
+        <p class="hint">The page's sound goes to the mixer. Sign-ins are remembered on this computer. Only show pages and videos you have the right to broadcast.</p>`;
+      break;
     case 'netstream':
       typeHtml = `<label class="lf">Stream address <input type="text" id="fUrl" value="${esc(inp.url)}" placeholder="srt://192.168.1.50:9000" autocomplete="off"></label>
         <div class="lf">Examples <div class="hint" style="font:400 12.5px/1.6 var(--mono)">srt://192.168.1.50:9000 (connect to a sender)<br>srt://0.0.0.0:9000?mode=listener (a sender connects to this computer)<br>rtsp://user:pass@192.168.1.60:554/stream1 (IP or PTZ camera)<br>rtmp://server/app/key · https://site/live.m3u8 · udp://0.0.0.0:5000</div></div>
@@ -671,7 +678,7 @@ export async function editInput(inp, isNew, tab) {
     ['src', SRC[t] || 'Source', typeHtml, null], ['pic', 'Picture', pic, moved], ['cc', 'Colour correction', cc, () => inp.cc.on], ['key', 'Chroma key', chroma, () => inp.chroma.on],
     ['audio', 'Audio', audio, () => inp.audio.eq.on || inp.audio.comp.on || inp.audio.gate.on || inp.audio.delay > 0], ['ptz', 'PTZ camera', ptzSec, () => inp.ptz.on], ['auto', 'Automation', autoSec, () => inp.go || (inp.triggers || []).length]
   ].filter(x => x[2]);
-  const media = ['video', 'list', 'audiofile'].includes(t), loads = ['camera', 'audio', 'video', 'list', 'image', 'audiofile', 'netstream', 'screen'].includes(t);
+  const media = ['video', 'list', 'audiofile'].includes(t), loads = ['camera', 'audio', 'video', 'list', 'image', 'audiofile', 'netstream', 'screen', 'web'].includes(t);
 
   d.innerHTML = `<form method="dialog" novalidate>
     <header class="ih">${isNew ? '' : `<span class="mnum">${inputNum(inp.id)}</span>`}<h2>${isNew ? 'Add ' : ''}${esc(TYPES[t])}</h2>
@@ -921,6 +928,9 @@ export async function editInput(inp, isNew, tab) {
   // guest
   d.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => copy(b.dataset.copy)));
   live('#fKick', () => { kickGuest(inp); d.close(); }, 'click');
+  // web page
+  live('#fPageZoom', el => { inp.webZoom = +el.value; webPage(inp, 'zoom', { zoom: inp.webZoom }); }, 'change');
+  for (const [id, cmd] of [['#fPageUse', 'show'], ['#fPageBack', 'back'], ['#fPageRe', 'reload']]) live(id, async () => { const r = await webPage(inp, cmd); if (!r.ok) $('#fPageMsg', d).textContent = r.error; }, 'click');
   // camera mic toggle
   const wm = $('#fWithMic', d); if (wm) { const sync = () => { $('#fMic', d).disabled = !wm.checked; }; wm.addEventListener('change', sync); sync(); }
 
@@ -991,6 +1001,15 @@ export async function editInput(inp, isNew, tab) {
     }
     if (t === 'audio') { const mic = $('#fMic', d).value; if (mic !== inp.micDevice || !inp.rt.stream) need = true; inp.micDevice = mic; }
     if (t === 'screen' && ($('#fReshare', d) || {}).checked) need = true;
+    if (t === 'web') {
+      let u = $('#fPage', d).value.trim(); if (u && !/^[a-z][a-z0-9+.-]*:/i.test(u) || /^[\w.-]+:\d+(\/|$)/.test(u)) u = (/^(localhost|[\d.]+)([:/]|$)/.test(u) ? 'http://' : 'https://') + u;
+      let host = ''; try { host = /^https?:/i.test(u) ? new URL(u).hostname : ''; } catch (e2) { }
+      if (!host) { fail('Type the address of a web page, such as https://example.com'); return; }
+      const size = $('#fPageSize', d).value;
+      if (u !== inp.url || size !== inp.webSize || !inp.rt.el) need = true;
+      if (isNew && inp.name === newInput(t).name) inp.name = host.replace(/^www\./, '').slice(0, 24);
+      inp.url = u; inp.webSize = size;
+    }
     if (t === 'netstream') {
       const u = $('#fUrl', d).value.trim();
       if (!/^(srt|rtsps?|rtmps?|udp|rtp|https?|tcp):\/\//i.test(u)) { fail('Type an address that starts with srt://, rtsp://, rtmp://, udp:// or https://'); return; }
@@ -1017,7 +1036,7 @@ export async function editInput(inp, isNew, tab) {
       catch (e2) {
         applyBtn.disabled = false; applyBtn.textContent = 'Add input';
         err.textContent = friendly(e2);
-        if (t !== 'screen' && t !== 'camera' && t !== 'audio' && t !== 'netstream') return;
+        if (t !== 'screen' && t !== 'camera' && t !== 'audio' && t !== 'netstream' && t !== 'web') return;
         if (!confirm(friendly(e2) + '\n\nAdd the input anyway? You can fix it later.')) return;
       }
       d.close(); H.addInput(inp, { activated: true });

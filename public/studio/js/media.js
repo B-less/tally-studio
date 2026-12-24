@@ -27,6 +27,8 @@ export function teardown(inp) {
   if (v) { try { v.pause(); v.srcObject = null; v.removeAttribute('src'); v.load(); } catch (e) { } pendingPlays.delete(v); }
   if (rt.url) URL.revokeObjectURL(rt.url);
   detach(inp);
+  if (rt.page) { pageCmd({ cmd: 'close', key: rt.page }); rt.page = null; }
+  rt.turn = null;
   Object.assign(rt, { el: null, stream: null, ownStream: false, url: null, srcNode: null, status: '' });
 }
 
@@ -70,6 +72,27 @@ async function openScreen(inp) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) throw new Error('Screen sharing is not available in this browser.');
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: S.fps }, audio: true });
   setStream(inp, stream, true);
+}
+// web pages: the desktop app opens the page in a hidden window, and its picture and sound are captured here
+const pageCmd = o => fetch('/api/page', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }).then(r => r.json()).catch(() => ({ ok: false, error: 'The studio server did not answer.' }));
+export const webPage = (inp, cmd, more = {}) => (inp.rt.page ? pageCmd({ cmd, key: inp.rt.page, ...more }) : Promise.resolve({ ok: false, error: 'The page is not open.' }));
+let pageNo = 0;
+async function openPage(inp) {
+  teardown(inp);
+  if (!inp.url) { inp.rt.status = 'Edit this input and type the address'; return; }
+  const key = inp.id + '-' + (++pageNo), [w, h] = String(inp.webSize).split('x').map(Number);
+  inp.rt.turn = key; inp.rt.status = 'Opening the page'; changed();
+  const r = await pageCmd({ cmd: 'open', key, url: inp.url, w, h, zoom: inp.webZoom });
+  const stale = () => inp.rt.turn !== key;
+  if (!r.ok) throw new Error(r.error);
+  let stream;
+  try {
+    const tab = more => ({ mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: r.source, ...more } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: tab(), video: tab({ minWidth: w, minHeight: h, maxWidth: w, maxHeight: h, maxFrameRate: Math.min(60, S.fps) }) });
+  } catch (e) { pageCmd({ cmd: 'close', key }); throw new Error('The page opened, but its picture could not be captured.'); }
+  if (stale()) { stream.getTracks().forEach(t => t.stop()); pageCmd({ cmd: 'close', key }); return; }
+  setStream(inp, stream, true);
+  inp.rt.page = key;
 }
 async function openMic(inp) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Microphones are not available here.');
@@ -196,6 +219,7 @@ export async function activate(inp, { gesture = false } = {}) {
       case 'audio': await openMic(inp); break;
       case 'audiofile': if (inp.src) await loadVideo(inp); else { teardown(inp); inp.rt.status = 'No file'; } break;
       case 'netstream': await loadNet(inp); break;
+      case 'web': await openPage(inp); break;
       case 'guest': if (!inp.rt.guestId) { teardown(inp); inp.rt.status = 'Waiting for a guest'; } break;
       default: teardown(inp);
     }
@@ -209,7 +233,7 @@ export async function activate(inp, { gesture = false } = {}) {
 }
 
 /* playback */
-export function play(inp) { if (inp.type === 'photos') { inp.show.play = true; inp.show.held = false; changed(); return; } const v = videoEl(inp); if (v && inp.type !== 'camera' && inp.type !== 'screen' && inp.type !== 'guest') safePlay(v); }
+export function play(inp) { if (inp.type === 'photos') { inp.show.play = true; inp.show.held = false; changed(); return; } const v = videoEl(inp); if (v && inp.type !== 'camera' && inp.type !== 'screen' && inp.type !== 'web' && inp.type !== 'guest') safePlay(v); }
 export function pause(inp) { if (inp.type === 'photos') { inp.show.play = false; inp.show.held = false; changed(); return; } const v = videoEl(inp); if (v && ['video', 'list', 'audiofile'].includes(inp.type)) { pendingPlays.delete(v); v.pause(); } }
 export function togglePlay(inp) { if (inp.type === 'photos') { inp.show.play = !inp.show.play; inp.show.held = false; changed(); return; } const v = videoEl(inp); if (!v) return; v.paused ? play(inp) : pause(inp); }
 export function restart(inp) { if (inp.type === 'photos') { photosGo(inp, 0); return; } const v = videoEl(inp); if (v && ['video', 'list', 'audiofile'].includes(inp.type)) { v.currentTime = 0; } }

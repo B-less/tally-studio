@@ -8,7 +8,7 @@ import { ovlAssign } from './switcher.js';
 import { delayFrame } from './delay.js';
 
 const W = 1280, H = 720, MX = 70, MY = 50; // page size, and the margin shown around it
-const PIC = ['camera', 'screen', 'video', 'list', 'image', 'guest', 'netstream', 'photos', 'delay'];
+const PIC = ['camera', 'screen', 'web', 'video', 'list', 'image', 'guest', 'netstream', 'photos', 'delay'];
 const clone = o => JSON.parse(JSON.stringify(o));
 const rad = a => a * Math.PI / 180;
 const rot2 = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];

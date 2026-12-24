@@ -372,6 +372,9 @@ const outs = { stream: null, record: null, mc: null };
 // The C++ video engine, when the desktop app has one: it encodes on the graphics chip, fast enough for 4K.
 let engine = null;
 function setEngine(e) { engine = e; const tell = () => toStudio({ t: 'engine', info: e.info }); e.on('info', tell); e.on('stats', (s, id) => toStudio({ t: 'engine-stats', id, ...s })); tell(); }
+// Web browser inputs need the desktop app, which opens the pages.
+let webPages = null;
+function setWebPages(f) { webPages = f; }
 const engineJob = (o, kbit, cbr) => ({ srcW: clampInt(o.srcW, 16, 4096, 1280), srcH: clampInt(o.srcH, 16, 4096, 720), w: clampInt(o.w, 16, 4096, 1280), h: clampInt(o.h, 16, 4096, 720), fps: clampInt(o.fps, 10, 60, 30), kbit, cbr });
 function outStatus(kind, state, msg = '', extra = {}) {
   const m = Object.assign({ t: 'out-status', kind, state, msg }, extra);
@@ -645,7 +648,7 @@ function directLink(text) {
   let u; try { u = new URL(String(text || '').trim()); } catch { throw new Error('That is not a full web address.'); }
   if (!/^https?:$/.test(u.protocol)) throw new Error('Use an address that starts with https:// or http://');
   const site = PAGES.find(p => p[0].test(u.hostname));
-  if (site) throw new Error(`${site[1]} links open a web page, not a video file. Open it in a browser and add it with Screen share, or download your own video there and add the file.`);
+  if (site) throw new Error(`${site[1]} links open a web page, not a video file. Add it as a Web browser input, or download your own video there and add the file.`);
   if (/(^|\.)dropbox\.com$/.test(u.hostname)) { u.searchParams.delete('dl'); u.searchParams.set('raw', '1'); }
   if (u.hostname === 'drive.google.com') {
     const id = (/\/file\/d\/([\w-]+)/.exec(u.pathname) || [])[1] || u.searchParams.get('id');
@@ -775,6 +778,12 @@ async function api(req, res, u, route) {
   if (route === 'info') return sendJson(res, info());
   if (route === 'sys') return sendJson(res, await sysLoad());
   if (route === 'web' || route === 'web-check' || route === 'web-copy') return web(req, res, q, route);
+  if (route === 'page' && req.method === 'POST') {
+    if (!ownPage(req)) return send(res, 403, 'Only the studio can open pages');
+    if (!webPages) return sendJson(res, { ok: false, error: 'Web pages need the Tally Studio desktop app. In a web browser, use Screen share and choose a tab.' });
+    let o; try { o = JSON.parse((await readBody(req, 8192)).toString('utf8')); } catch { return send(res, 400, 'Not JSON'); }
+    return sendJson(res, await webPages(o));
+  }
   if (route === 'netin') return netIn(req, res, q);
   if (route === 'netin-error') { const st = netins.get(String(q.get('id') || '')); return sendJson(res, { error: st ? st.err.trim().split('\n').slice(-2).join(' ') : '' }); }
   if (route === 'ptz' && req.method === 'POST') {
@@ -954,6 +963,6 @@ function addresses() {
   };
 }
 module.exports = {
-  events, cfg, DIRS, cfgFile, addresses, shutdown, setEngine,
+  events, cfg, DIRS, cfgFile, addresses, shutdown, setEngine, setWebPages,
   busy: () => ({ stream: !!outs.stream, record: !!outs.record, multi: outs.mc ? outs.mc.size : 0 })
 };

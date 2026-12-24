@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const Engine = require('./engine.js');
+const WebPages = require('./webpages.js');
 
 app.setAppUserModelId('app.tally.studio');
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
@@ -59,6 +60,10 @@ function isLocal(url) {
   } catch { return false; }
 }
 
+// pages of the Web browser input. The studio itself can't be one: two studios would fight over the show.
+const pages = new WebPages({ icon: path.join(__dirname, 'icon.ico'), blocked: url => { try { return isLocal(url) && new URL(url).pathname.startsWith('/studio'); } catch { return true; } } });
+if (server) server.setWebPages(o => (win ? pages.run(o, win.webContents) : { ok: false, error: 'The studio is closed.' }));
+
 /* ---------------- windows ---------------- */
 const pageOptions = extra => Object.assign({
   backgroundColor: BG, icon: ICON,
@@ -100,7 +105,8 @@ function prepare() {
   win.once('ready-to-show', () => { win.maximize(); win.show(); if (splash) { splash.destroy(); splash = null; } });
   win.on('close', onClose);
   win.on('query-session-end', () => { quitting = true; }); // Windows is shutting down: the autosave has the setup
-  win.on('closed', () => { win = null; if (engine) engine.close(); if (output && !output.isDestroyed()) output.destroy(); });
+  win.webContents.on('did-start-navigation', e => { if (e.isMainFrame && !e.isSameDocument) pages.closeAll(); }); // a reloaded studio opens them again
+  win.on('closed', () => { win = null; pages.closeAll(); if (engine) engine.close(); if (output && !output.isDestroyed()) output.destroy(); });
 }
 function createWindow() {
   if (ENGINE_EXE && server.cfg.engine !== false) return openWithEngine();
@@ -128,6 +134,7 @@ function openPage(url, title, size = [1100, 760]) {
 
 // pop-ups from the studio (external output, multiview, vertical, replay...) open as app windows
 app.on('web-contents-created', (_e, wc) => {
+  if (pages.making) return; // these have their own rules
   wc.setWindowOpenHandler(({ url }) => {
     if (isLocal(url)) return { action: 'allow', overrideBrowserWindowOptions: pageOptions({ autoHideMenuBar: true, backgroundColor: '#000000' }) };
     if (/^https?:/i.test(url)) shell.openExternal(url);
