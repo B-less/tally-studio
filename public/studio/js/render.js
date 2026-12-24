@@ -1,7 +1,7 @@
 // Compositing: sources, titles, scenes, chroma key, transitions, overlays, replay buffer.
 import { S, getInput, sceneRects, TYPES, videoEl } from './state.js';
 import { drawSet } from './vset.js';
-import { drawVmixTitle } from './gtitle.js';
+import { drawVmixTitle, titleShow } from './gtitle.js';
 import { mk, clamp, pad, hexToRgb } from './util.js';
 import { level } from './audio.js';
 import { drawDesign, tickerPx } from './design.js';
@@ -367,7 +367,11 @@ export function drawSource(ctx, inp, x, y, w, h, t, depth = 0, raw = false) {
     case 'title': drawTitle(ctx, inp, x, y, w, h, t); return;
     case 'scene': drawSceneInput(ctx, inp, x, y, w, h, t, depth); return;
     case 'vset': if (inp.rt.status) placeholder(ctx, inp, x, y, w, h); else drawSet(ctx, inp, x, y, w, h, t, depth, drawSource, R.ui); return;
-    case 'gt': if (inp.rt.status) placeholder(ctx, inp, x, y, w, h); else drawVmixTitle(ctx, inp, x, y, w, h, t, R.ui); return;
+    case 'gt': if (inp.rt.status) placeholder(ctx, inp, x, y, w, h); else {
+      drawVmixTitle(ctx, inp, x, y, w, h, t, R.ui);
+      const T = inp.title, k = R.ui ? 1 : titleShow(inp); // what was added to it on the canvas
+      if (T.template === 'canvas' && T.items.length && k > 0) { ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.translate(x, y); ctx.globalAlpha *= k; drawDesign(ctx, T, w, h, t); ctx.restore(); }
+    } return;
     case 'replay': drawReplay(ctx, inp, x, y, w, h); return;
     case 'black': ctx.fillStyle = '#000'; ctx.fillRect(x, y, w, h); return;
     case 'audio': case 'audiofile': {

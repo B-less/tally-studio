@@ -127,13 +127,14 @@ function readXaml(src, url) {
 
 /* ---------- a title input: inp.gt = { dir, file, text: {name: value}, img: {name: url}, count, cd } ---------- */
 const docs = new Map(), own = new Map(); // url -> title that was read; url -> picture chosen by the user
+const list = o => { o.all = []; const go = (c, x, y) => c.items.forEach(i => { i.top = y + i.y; i.left = x + i.x; o.all.push(i); if (i.comp) go(i.comp, i.left, i.top); }); go(o.doc, 0, 0); };
 export async function readTitle(dir, file) {
   const u = titleUrl(dir, file); let d = docs.get(u);
   if (!d) {
     d = (async () => {
       const r = await fetch(u); if (!r.ok) throw new Error('This title is missing. Import it again.');
       const o = /\.xaml$/i.test(file) ? await readXaml(text(new Uint8Array(await r.arrayBuffer())), n => titleUrl(dir, n)) : await readGt(await r.arrayBuffer());
-      o.all = []; const list = (c, x, y) => c.items.forEach(i => { i.top = y + i.y; i.left = x + i.x; o.all.push(i); if (i.comp) list(i.comp, i.left, i.top); }); list(o.doc, 0, 0);
+      list(o);
       o.boards = []; const bl = c => { o.boards.push(...c.boards); c.items.forEach(i => i.comp && bl(i.comp)); }; bl(o.doc);
       o.live = o.boards.some(b => b.type === 'Continuous') || o.all.some(i => i.kind === 'ticker');
       await Promise.allSettled([...new Set(o.all.filter(i => i.font).map(i => cssFont(i, 40)))].map(f => document.fonts.load(f)));
@@ -145,15 +146,35 @@ export async function readTitle(dir, file) {
 }
 export async function loadTitle(inp) {
   const g = inp.gt; if (!g || !g.file) throw new Error('No title chosen');
-  inp.rt.doc = await readTitle(g.dir, g.file); inp.rt.kept = new Map(); inp.rt.shown = { ...g.text }; inp.rt.move = inp.rt.change = null;
+  inp.rt.base = await readTitle(g.dir, g.file); applyEdits(inp); inp.rt.shown = { ...g.text }; inp.rt.move = inp.rt.change = null;
   Object.values(g.img).forEach(ownPic);
 }
-const isTime = i => i.kind === 'text' && /^\{0:/.test(i.text);
+// a part the design itself crops at the edge of its group stays cropped until its middle is outside; others come free as soon as they stick out
+const sticks = (i, c) => i.x < -1 || i.y < -1 || i.x + i.w > c.w + 1 || i.y + i.h > c.h + 1;
+const leaves = (i, s, c) => (sticks(s, c) ? i.x + i.w / 2 < 0 || i.y + i.h / 2 < 0 || i.x + i.w / 2 > c.w || i.y + i.h / 2 > c.h : sticks(i, c)) && Math.abs(i.x - s.x) + Math.abs(i.y - s.y) + Math.abs(i.w - s.w) + Math.abs(i.h - s.h) > 1;
+// the title as this input shows it: the file, with the changes made on the canvas. Parts are known by their place in the file; "3~1" is a copy of part 3
+export function applyEdits(inp) {
+  const b = inp.rt.base, g = inp.gt; if (!b) return;
+  const comp = (c, at) => {
+    const src = new Map(c.items.map((i, n) => [at + n, i])), order = (g.order[at] || []).filter(k => src.has(k.replace(/~\d+$/, ''))); for (const k of src.keys()) if (!order.includes(k)) order.push(k);
+    const items = order.map(k => { const s = src.get(k.replace(/~\d+$/, '')), i = { ...s, ...g.ed[k], key: k, anim: s.name }; if (s.comp) i.comp = comp(s.comp, k + '.');
+      // moved out of its group: the group must not cut it off any more
+      const e = g.ed[k]; i.loose = !!at && !!e && (e.bound ? e.bound.pad.some((v, n) => v > s.bound.pad[n] + 1) : e.x != null && leaves(i, s, c)) || !!i.comp && i.comp.items.some(q => q.loose); return i;
+    });
+    for (let n = 0; at && n < 3; n++) for (const i of items) if (i.bound && items.some(q => q.name === i.bound.to && q.loose)) i.loose = true;
+    return { ...c, items };
+  };
+  const o = { ...b, doc: comp(b.doc, '') }; list(o); inp.rt.doc = o; inp.rt.kept = new Map();
+  for (const i of o.all) if (g.ed[i.key] && i.font) { const f = cssFont(i, 40); if (!document.fonts.check(f)) document.fonts.load(f).then(() => { inp.rt.kept = new Map(); }).catch(() => { }); }
+}
+export const picKey = i => i.name || '@' + i.key; // which picture of the user goes in a part
+export const textOf = (inp, i) => String(inp.gt.text[i.name] ?? i.text);
+export const isTime = i => i.kind === 'text' && /^\{0:/.test(i.text);
 export function titleFields(inp) {
   const o = inp.rt.doc, seen = new Set(); if (!o) return { texts: [], pics: [], time: false };
   const uniq = i => i.name && !seen.has(i.name) && seen.add(i.name), all = o.all.slice().sort((a, b) => (Math.abs(a.top - b.top) > 8 ? a.top - b.top : a.left - b.left)); // listed as they are seen, from the top
-  return { texts: all.filter(i => (i.kind === 'text' || i.kind === 'ticker') && !isTime(i) && !/Hidden|None/.test(i.flags) && uniq(i)).map(i => ({ name: i.name, value: inp.gt.text[i.name] ?? i.text, long: i.kind === 'ticker' || !i.nowrap && i.h > i.size * 2.6 })),
-    pics: all.filter(i => (i.kind === 'image' || i.kind === 'qr' || i.fill && i.fill.type === 'Bitmap') && !/Hidden|None/.test(i.flags) && uniq(i)).map(i => ({ name: i.name, url: inp.gt.img[i.name] || '' })), time: o.all.some(isTime) };
+  return { texts: all.filter(i => (i.kind === 'text' || i.kind === 'ticker') && !i.gone && !isTime(i) && !/Hidden|None/.test(i.flags) && uniq(i)).map(i => ({ name: i.name, value: inp.gt.text[i.name] ?? i.text, long: i.kind === 'ticker' || !i.nowrap && i.h > i.size * 2.6 })),
+    pics: all.filter(i => (i.kind === 'image' || i.kind === 'qr' || i.fill && i.fill.type === 'Bitmap') && !i.gone && !/Hidden|None/.test(i.flags) && uniq(i)).map(i => ({ name: i.name, url: inp.gt.img[i.name] || '' })), time: o.all.some(isTime) };
 }
 export function setTitleText(inp, field, value) {
   const f = titleFields(inp).texts, q = String(field || '').replace(/\.Text$/i, '').toLowerCase(), t = (q[0] === '#' ? f[+q.slice(1)] : null) || f.find(x => x.name.toLowerCase() === q) || (q ? null : f[0]);
@@ -252,13 +273,15 @@ function apart(c, X, draw, use) { // draws a part on its own, to fade or mask it
   draw(x); x.restore(); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); use(c, k); c.restore(); X.deep--;
 }
 function drawItem(c, i, comp, X) {
-  const p = X.P.get(i.name), a = i.o * (p ? p.a : 1); if (i.hide || a <= .002) return;
-  const b = box(i, X), im = i.kind === 'image' || i.kind === 'qr' ? ownPic(X.g.img[i.name]) || (i.src && X.o.pics.get(i.src)) : null;
+  let p = X.P.get(i.anim ?? i.name); if (p && i.loose && comp !== X.o.doc && (p.fx || p.fy)) p = { ...p, a: p.a * clamp(1 - Math.hypot(p.fx, p.fy), 0, 1), fx: 0, fy: 0 }; // nothing hides it on its way in, so it fades
+  const a = i.o * (p ? p.a : 1); if (i.hide || a <= .002) return;
+  const b = box(i, X), im = i.kind === 'image' || i.kind === 'qr' ? ownPic(X.g.img[picKey(i)]) || (i.src && X.o.pics.get(i.src)) : null;
   if (i.mask) { const m = X.o.all.find(q => q.name === i.mask); if (m) { apart(c, X, x => { drawItem(x, { ...i, mask: null }, comp, X); x.globalCompositeOperation = 'destination-in'; apart(x, X, y => drawItem(y, { ...m, hide: false, mask: null, shadow: null }, comp, X), (y, k) => y.drawImage(k, 0, 0)); }, (y, k) => y.drawImage(k, 0, 0)); return; } }
   c.save();
   if (p) {
-    if (p.fx) c.translate(p.fx < 0 ? p.fx * (b.x + b.w + 40) : p.fx * (comp.w - b.x + 40), 0);
-    if (p.fy) c.translate(0, p.fy < 0 ? p.fy * (b.y + b.h + 40) : p.fy * (comp.h - b.y + 40));
+    const E = comp === X.o.doc ? X.edge : [0, 0, comp.w, comp.h]; // flies to the edge of the picture, also when the title was moved or made smaller
+    if (p.fx) c.translate(p.fx < 0 ? p.fx * (b.x + b.w + 40 - E[0]) : p.fx * (E[2] - b.x + 40), 0);
+    if (p.fy) c.translate(0, p.fy < 0 ? p.fy * (b.y + b.h + 40 - E[1]) : p.fy * (E[3] - b.y + 40));
     if (p.sx !== 1 || p.sy !== 1) { const ox = b.x + b.w * p.ox, oy = b.y + b.h * p.oy; c.translate(ox, oy); c.scale(p.sx || 1e-4, p.sy || 1e-4); c.translate(-ox, -oy); }
   }
   const rot = i.rot + (p ? p.rot : 0), mx = b.x + b.w / 2, my = b.y + b.h / 2;
@@ -268,13 +291,13 @@ function drawItem(c, i, comp, X) {
   if (k0[0] > 0 || k0[1] > 0 || k0[2] < 1 || k0[3] < 1) { const e = i.sw || (i.shadow ? 20 : 0), l = k0[0] > 0 ? 0 : e, t = k0[1] > 0 ? 0 : e, r = k0[2] < 1 ? 0 : e, d = k0[3] < 1 ? 0 : e; c.beginPath(); c.rect(f.x + k0[0] * f.w - l, f.y + k0[1] * f.h - t, Math.max(0, k0[2] - k0[0]) * f.w + l + r, Math.max(0, k0[3] - k0[1]) * f.h + t + d); c.clip(); }
   if (sk || i.flip) { c.translate(mx, my); if (i.flip) c.scale(-1, 1); if (sk) c.transform(1, sk[1] || 0, -sk[0], 1, 0, 0); c.translate(-mx, -my); }
   if (i.kind === 'layer') {
-    const draw = x => { x.save(); x.translate(b.x, b.y); x.scale(b.w / i.comp.w, b.h / i.comp.h); x.beginPath(); x.rect(0, 0, i.comp.w, i.comp.h); x.clip(); i.comp.items.forEach(q => drawItem(x, q, i.comp, X)); x.restore(); };
+    const draw = x => { x.save(); x.translate(b.x, b.y); x.scale(b.w / i.comp.w, b.h / i.comp.h); i.comp.items.forEach(q => { if (q.loose) { drawItem(x, q, i.comp, X); return; } x.save(); x.beginPath(); x.rect(0, 0, i.comp.w, i.comp.h); x.clip(); drawItem(x, q, i.comp, X); x.restore(); }); x.restore(); };
     if (a < .998) apart(c, X, draw, (y, k) => { y.globalAlpha = a; y.drawImage(k, 0, 0); }); else draw(c);
     c.restore(); return;
   }
   c.globalAlpha *= a;
   if (i.shadow) { const k = Math.hypot(c.getTransform().a, c.getTransform().b); c.shadowColor = i.shadow.color; c.shadowBlur = i.shadow.blur * 2 * k; c.shadowOffsetX = i.shadow.off[0] * k; c.shadowOffsetY = i.shadow.off[1] * k; }
-  const off = p && p.off, fill = i.fill && paint(c, i.fill, b, off, X, i.name), line = i.sw > 0 && i.stroke ? paint(c, i.stroke, b, off, X, i.name) : null;
+  const off = p && p.off, fill = i.fill && paint(c, i.fill, b, off, X, picKey(i)), line = i.sw > 0 && i.stroke ? paint(c, i.stroke, b, off, X, picKey(i)) : null;
   if (i.kind === 'text') {
     const q = lay(i, words(i, X), b.w, b.h); c.font = cssFont(i, q.size); c.textAlign = i.align === 'Center' ? 'center' : i.align === 'Right' ? 'right' : 'left'; c.textBaseline = 'alphabetic';
     const tx = i.align === 'Center' ? b.x + b.w / 2 : i.align === 'Right' ? b.x + b.w : b.x, ty = b.y + (i.valign === 'Center' ? (b.h - q.h) / 2 : i.valign === 'Bottom' ? b.h - q.h : 0) + q.asc;
@@ -318,11 +341,44 @@ export function drawVmixTitle(ctx, inp, x, y, w, h, t, ui) {
     const s = t / 1000 % 3600 * a.speed; if (a.kind === 'RotateContinuous') { const p = get(P, a.to); if (a.dir === 'Center') p.rot += s * Math.PI * 2; else p.turn = s % 1; }
     if (a.kind === 'FillOffset' || a.kind === 'StrokeOffset') get(P, a.to).off = [/Left/.test(a.dir) ? -s : /Right/.test(a.dir) ? s : 0, /Top/.test(a.dir) ? -s : /Bottom/.test(a.dir) ? s : 0];
   }
-  const X = { g, t, o, P, shown: ui ? g.text : rt.shown || g.text, deep: 0 };
+  const A = g.all, dw = o.doc.w, dh = o.doc.h, X = { edge: [-A.x * dw / A.k, -A.y * dh / A.k, (1 - A.x) * dw / A.k, (1 - A.y) * dh / A.k], g, t, o, P, shown: ui ? g.text : rt.shown || g.text, deep: 0 };
   const slot = `${W}x${H}${ui ? 'u' : ''}`, key = moving ? '' : JSON.stringify([X.shown, Object.entries(g.img).map(([n, u]) => [n, u, !!ownPic(u)]), o.all.filter(isTime).map(i => timeText(i, g, t))]), kept = rt.kept || (rt.kept = new Map());
   let k = kept.get(slot); if (!k) { if (kept.size > 6) kept.clear(); kept.set(slot, k = { cv: document.createElement('canvas'), key: null }); k.cv.width = W; k.cv.height = H; }
-  if (moving || k.key !== key) { const c = k.cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); c.setTransform(W / o.doc.w, 0, 0, H / o.doc.h, 0, 0); o.doc.items.forEach(i => drawItem(c, i, o.doc, X)); k.key = moving ? null : key; }
+  if (moving || k.key !== key) { const c = k.cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); c.setTransform(W / dw * A.k, 0, 0, H / dh * A.k, A.x * W, A.y * H); o.doc.items.forEach(i => drawItem(c, i, o.doc, X)); k.key = moving ? null : key; }
   ctx.drawImage(k.cv, x, y, w, h);
+}
+
+/* ---------- for the canvas: where parts are, on a page of 1280 x 720 ---------- */
+const PW = 1280, PH = 720, still = inp => ({ g: inp.gt, t: Date.now(), o: inp.rt.doc, shown: inp.gt.text });
+function matrix(inp, key, whole = true) { // from a part's own space to the page
+  const d = inp.rt.doc.doc, A = inp.gt.all, X = still(inp), k = whole ? A.k : 1; let m = new DOMMatrix([PW / d.w * k, 0, 0, PH / d.h * k, whole ? A.x * PW : 0, whole ? A.y * PH : 0]);
+  const up = key.split('.').slice(0, -1);
+  up.forEach((_, n) => { const l = inp.rt.doc.all.find(i => i.key === up.slice(0, n + 1).join('.')); if (!l) return; const b = box(l, X), cx = b.x + b.w / 2, cy = b.y + b.h / 2; m = m.translate(cx, cy).rotate(-l.rot * 180 / Math.PI).translate(b.x - cx, b.y - cy).scale(b.w / l.comp.w, b.h / l.comp.h); });
+  return m;
+}
+const turn = a => ((a + 180) % 360 + 360) % 360 - 180;
+export function itemBox(inp, i, whole) {
+  const m = matrix(inp, i.key, whole), b = box(i, still(inp)), c = m.transformPoint({ x: b.x + b.w / 2, y: b.y + b.h / 2 }), w = b.w * Math.hypot(m.a, m.b), h = b.h * Math.hypot(m.c, m.d);
+  return { x: c.x - w / 2, y: c.y - h / 2, w, h, rot: Math.round(turn((Math.atan2(m.b, m.a) - i.rot) * 180 / Math.PI) * 10) / 10 };
+}
+export function setItemBox(inp, i, q) {
+  const m = matrix(inp, i.key), c = m.inverse().transformPoint({ x: q.x + q.w / 2, y: q.y + q.h / 2 }), w = q.w / Math.hypot(m.a, m.b), h = q.h / Math.hypot(m.c, m.d), x = c.x - w / 2, y = c.y - h / 2, e = { rot: Math.atan2(m.b, m.a) - (q.rot || 0) * Math.PI / 180 };
+  if (i.bound) { // keeps following its text: only the room around it changes
+    const b = box(i, still(inp)), [l, t, r, d] = i.bound.pad;
+    e.bound = { to: i.bound.to, pad: [b.x + l - x, b.y + t - y, x + w - (b.x + b.w - r), y + h - (b.y + b.h - d)] };
+  } else Object.assign(e, { x, y, w, h });
+  inp.gt.ed[i.key] = Object.assign(inp.gt.ed[i.key] || {}, e); applyEdits(inp);
+}
+export function wholeBox(inp) { // around everything that shows, before the whole title is moved
+  let l = PW, t = PH, r = 0, b = 0;
+  for (const i of inp.rt.doc.doc.items) { if (i.hide || !i.o) continue; const q = itemBox(inp, i, false); l = Math.min(l, q.x); t = Math.min(t, q.y); r = Math.max(r, q.x + q.w); b = Math.max(b, q.y + q.h); }
+  l = clamp(l, 0, PW); t = clamp(t, 0, PH); r = clamp(r, 0, PW); b = clamp(b, 0, PH); return r - l > 4 && b - t > 4 ? { x: l, y: t, w: r - l, h: b - t } : { x: 0, y: 0, w: PW, h: PH };
+}
+export const titleTime = inp => (inp.rt.doc ? length(kindOf(inp.rt.doc, 'TransitionIn')) : 0); // how long the entrance takes, in ms
+// how much the parts added on the canvas show: they fade with the title's entrance and exit
+export function titleShow(inp) {
+  const m = inp.rt.move; if (!m) return 1; const n = performance.now() - m.t0, end = length(m.boards), d = Math.min(400, end || 1);
+  return m.out ? clamp((end - n) / d, 0, 1) : clamp(n / d, 0, 1);
 }
 
 /* ---------- importing and choosing ---------- */
@@ -336,7 +392,7 @@ async function importFiles(list, onProgress) {
   } };
   await Promise.all([next(), next(), next(), next()]); return names.length;
 }
-let folder = '', find = '';
+let folder = null, find = '';
 // the "vMix titles" page of the Add input window
 export async function titlePage(el, add, still) {
   const say = m => { const q = el.querySelector('#gtMsg'); if (q) q.textContent = m; };
@@ -344,24 +400,24 @@ export async function titlePage(el, add, still) {
   const dirs = r.titles.map(d => d.dir), label = d => (/^titles$/i.test(d) || !d ? 'Classic' : /^GT /.test(d) ? d.slice(3) : d === 'Social' ? 'Classic social' : d); if (!dirs.includes(folder)) folder = dirs.includes('GT Title') ? 'GT Title' : dirs[0] || '';
   el.innerHTML = `<p class="hint">Titles in the vMix formats, with their own animations. They stay on this computer. Check that your licence for them allows use outside vMix.</p>
     <div class="lbtns">${r.vmix ? `<button class="lbtn on" id="gtVmix">Import from vMix on this computer (${r.vmix})</button>` : ''}<label class="lbtn filebtn">Import a folder<input type="file" id="gtDir" webkitdirectory multiple></label><label class="lbtn filebtn">Import files<input type="file" id="gtFile" accept=".gtzip" multiple></label><span class="hint" id="gtMsg" role="status"></span></div>
-    ${dirs.length ? `<div class="lbtns" role="group" aria-label="Kinds of vMix titles">${r.titles.map((d, k) => `<button class="lbtn${d.dir === folder ? ' on' : ''}" aria-pressed="${d.dir === folder}" data-gd="${k}">${esc(label(d.dir))} (${d.files.length})</button>`).join('')}</div><input type="search" id="gtFind" placeholder="Search these, for example blue" aria-label="Search vMix titles" value="${esc(find)}"><div class="gal" id="gtGal"></div>` : ''}`;
+    ${dirs.length ? `<div class="lbtns" role="group" aria-label="Kinds of vMix titles">${r.titles.map((d, k) => `<button class="lbtn${d.dir === folder ? ' on' : ''}" aria-pressed="${d.dir === folder}" data-gd="${k}">${esc(label(d.dir))} (${d.files.length})</button>`).join('')}</div><input type="search" id="gtFind" placeholder="Search all of them, for example blue" aria-label="Search vMix titles" value="${esc(find)}"><div class="gal" id="gtGal"></div>` : ''}`;
   const again = () => titlePage(el, add, still), bring = async f => { try { say('Copying the titles'); const n = await f(); await again(); say(`${n} titles imported.`); } catch (e) { say(e.message || 'The import did not work.'); } };
   const on = (q, ev, f) => { const b = el.querySelector(q); if (b) b.addEventListener(ev, f); };
   on('#gtVmix', 'click', () => bring(async () => { const q = await fetch('/api/title-vmix', { method: 'POST' }); if (!q.ok) throw new Error(await q.text()); return (await q.json()).count; }));
   for (const q of ['#gtDir', '#gtFile']) on(q, 'change', e => { const l = [...e.target.files]; e.target.value = ''; if (l.length) bring(() => importFiles(l, say)); });
-  el.querySelectorAll('[data-gd]').forEach(b => b.addEventListener('click', () => { folder = dirs[b.dataset.gd]; again(); }));
+  el.querySelectorAll('[data-gd]').forEach(b => b.addEventListener('click', () => { folder = dirs[b.dataset.gd]; find = ''; again(); }));
   const gal = el.querySelector('#gtGal'); if (!gal) return;
   const see = new IntersectionObserver(l => l.forEach(async e => {
-    if (!e.isIntersecting) return; see.unobserve(e.target); const im = e.target, f = im.dataset.f;
-    if (/\.xaml$/i.test(f)) { im.src = titleUrl(folder, f + '.jpg'); return; }
-    try { const z = await unzip(await (await fetch(titleUrl(folder, f))).arrayBuffer()), g = z.get('thumbnail.png'); if (g) { const u = URL.createObjectURL(new Blob([await g()], { type: 'image/png' })); im.onload = () => URL.revokeObjectURL(u); im.src = u; } } catch (err) { }
+    if (!e.isIntersecting) return; see.unobserve(e.target); const im = e.target, f = im.dataset.f, dir = im.dataset.d;
+    if (/\.xaml$/i.test(f)) { im.src = titleUrl(dir, f + '.jpg'); return; }
+    try { const z = await unzip(await (await fetch(titleUrl(dir, f))).arrayBuffer()), g = z.get('thumbnail.png'); if (g) { const u = URL.createObjectURL(new Blob([await g()], { type: 'image/png' })); im.onload = () => URL.revokeObjectURL(u); im.src = u; } } catch (err) { }
   }), { root: null, rootMargin: '200px' });
   const list = () => {
-    see.disconnect(); const q = find.trim().toLowerCase(), l = (r.titles.find(d => d.dir === folder) || { files: [] }).files.filter(f => !q || f.toLowerCase().includes(q));
-    gal.innerHTML = l.map(f => `<button class="gitem file gt" data-t="${esc(f)}"><img data-f="${esc(f)}" alt=""><b>${esc(titleName(f))}</b></button>`).join('') || '<p class="hint">None match.</p>';
+    see.disconnect(); const q = find.trim().toLowerCase(), l = r.titles.filter(d => q || d.dir === folder).flatMap(d => d.files.filter(f => !q || f.toLowerCase().includes(q)).map(f => [d.dir, f]));
+    gal.innerHTML = l.map(([dir, f]) => `<button class="gitem file gt" data-d="${esc(dir)}" data-t="${esc(f)}"><img data-d="${esc(dir)}" data-f="${esc(f)}" alt=""><b>${esc(titleName(f))}</b>${q ? `<small>${esc(label(dir))}</small>` : ''}</button>`).join('') || '<p class="hint">None match.</p>';
     gal.querySelectorAll('img').forEach(i => see.observe(i));
   };
   on('#gtFind', 'input', e => { find = e.target.value; list(); });
-  gal.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) add(newInput('gt', { gt: { dir: folder, file: b.dataset.t }, name: titleName(b.dataset.t).slice(0, 24) })); });
+  gal.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) add(newInput('gt', { gt: { dir: b.dataset.d, file: b.dataset.t }, name: titleName(b.dataset.t).slice(0, 24) })); });
   list();
 }

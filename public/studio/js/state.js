@@ -94,7 +94,8 @@ export function newInput(type, props = {}) {
   inp.show = Object.assign({ items: [], index: 0, every: 5, fade: 1, fit: 'cover', motion: true, loop: true, play: true, fromStart: false }, props.show || {});
   inp.delay = Object.assign({ source: 'pgm', sec: 5, sound: true }, props.delay || {});
   inp.vs = props.vs ? JSON.parse(JSON.stringify(props.vs)) : null; // its own copy, also when duplicated
-  const g = props.gt; inp.gt = g ? { dir: g.dir || '', file: g.file || '', text: { ...g.text }, img: { ...g.img }, count: !!g.count, cd: Object.assign({ dur: 300, left: 300, run: false, t0: 0 }, g.cd || {}) } : null;
+  const g = props.gt; inp.gt = g ? { dir: g.dir || '', file: g.file || '', text: { ...g.text }, img: { ...g.img }, count: !!g.count, cd: Object.assign({ dur: 300, left: 300, run: false, t0: 0 }, g.cd || {}),
+    ed: JSON.parse(JSON.stringify(g.ed || {})), order: JSON.parse(JSON.stringify(g.order || {})), all: { x: 0, y: 0, k: 1, ...g.all } } : null; // ed, order, all: changes made on the canvas
   inp.layers = Array.isArray(props.layers) ? props.layers.slice() : [];
   inp.rects = Array.isArray(props.rects) ? props.rects.slice() : [];
   inp.ptz = Object.assign({ on: false, host: '', port: 0, proto: 'sony', speed: 0.5, previewPreset: 0 }, props.ptz || {});

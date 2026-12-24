@@ -438,7 +438,7 @@ input.fader::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:15px
 .cvmain{grid-area:main;display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0}
 .cvtools{display:flex;gap:5px;flex-wrap:wrap;justify-content:center;padding:8px}
 .cvtools .lbtn:disabled,.cvtop .lbtn:disabled{opacity:.38;cursor:default}
-.cvstage{display:grid;place-items:center;min-height:0;overflow:hidden}
+.cvstage{display:grid;place-items:safe center;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#59626a transparent}
 .cvstage canvas{display:block;touch-action:none;max-width:none}
 #canvasDlg .cvstage canvas:focus-visible{outline:1px solid #59626a;outline-offset:-1px}
 .cvhelp{display:flex;gap:4px 16px;flex-wrap:wrap;justify-content:center;margin:0;padding:6px 12px 10px;max-width:none;font:400 13px/1.3 var(--sans);color:var(--silk)}

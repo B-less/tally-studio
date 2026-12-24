@@ -144,7 +144,7 @@ export function drawSet(ctx, inp, x, y, w, h, t, depth, drawSource, ui) {
   const flush = () => {
     if (!run.length) return;
     if (!still) { for (const [l, pic] of run) drawLayer(ctx, l, pic, s, x, y, w, h); run = []; return; }
-    const key = JSON.stringify([W, H, s.x, s.y, s.zx, s.zy, run.map(([l, , k]) => [k, l.x, l.y, l.zx, l.zy])]);
+    const key = JSON.stringify([W, H, s.x, s.y, s.zx, s.zy, run.map(([l]) => [l.src, l.x, l.y, l.zx, l.zy, l.op, l.flip, l.crop])]);
     let c = kept.get(key);
     if (c) kept.delete(key); // used last: kept longest
     else {
@@ -155,9 +155,10 @@ export function drawSet(ctx, inp, x, y, w, h, t, depth, drawSource, ui) {
     kept.set(key, c); ctx.drawImage(c, x, y, w, h); run = [];
   };
   ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
-  setLayers(inp).forEach((l, k) => {
+  setLayers(inp).forEach(l => {
+    if (l.hide) return;
     const li = l.input && l.input !== inp.id ? getInput(l.input) : null;
-    if (!li) { const pic = l.src && (!l.holder || ui) ? (pics.get(l.src) || {}).im : null; if (pic) run.push([l, pic, k]); return; } // stand-in pictures never go on air
+    if (!li) { const pic = l.src && (!l.holder || ui) ? (pics.get(l.src) || {}).im : null; if (pic) run.push([l, pic]); return; } // stand-in pictures never go on air
     flush();
     drawLayer(ctx, l, null, s, x, y, w, h, (c, X, Y, BW, BH) => drawSource(c, li, X, Y, BW, BH, t, depth + 1), depth);
   });
@@ -175,13 +176,34 @@ function drawLayer(ctx, l, pic, s, x, y, w, h, live, depth) {
       if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
       const cx = c.getContext('2d'); cx.clearRect(0, 0, cw, ch); live(cx, 0, 0, cw, ch); pic = c;
     }
-    warp(ctx, pic, map, [bx, by, bw, bh], x, y, w, h); return;
+    ctx.save(); ctx.globalAlpha *= l.op ?? 1; warp(ctx, pic, map, [bx, by, bw, bh], x, y, w, h); ctx.restore(); return;
   }
-  ctx.save();
+  ctx.save(); ctx.globalAlpha *= l.op ?? 1;
   if (l.crop) { const [a, b, c, e] = l.crop; ctx.beginPath(); ctx.rect(X + a * BW, Y + b * BH, (c - a) * BW, (e - b) * BH); ctx.clip(); }
+  if (l.flip) { ctx.translate(2 * X + BW, 0); ctx.scale(-1, 1); }
   if (live) live(ctx, X, Y, BW, BH); else ctx.drawImage(pic, X, Y, BW, BH);
   ctx.restore();
 }
+/* ---------- for the canvas: where a layer is seen in the chosen shot, on a page of 1280 x 720 ---------- */
+function solidPart(url) { // where a picture is not see-through: outline and a small map of it
+  const p = pics.get(url); if (!p || !p.im) return null; if (p.part) return p.part;
+  const w = 256, h = 144, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(p.im, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, on = new Uint8Array(w * h); let l = w, t = h, r = 0, b = 0;
+  for (let n = 0; n < on.length; n++) if (d[n * 4 + 3] > 24) { on[n] = 1; const u = n % w, v = n / w | 0; l = Math.min(l, u); r = Math.max(r, u + 1); t = Math.min(t, v); b = Math.max(b, v + 1); }
+  return (p.part = r > l ? { q: [l / w, t / h, r / w, b / h], at: (u, v) => { for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const X = Math.floor(u * w) + i, Y = Math.floor(v * h) + j; if (X >= 0 && Y >= 0 && X < w && Y < h && on[Y * w + X]) return true; } return false; } } : { q: [0, 0, 1, 1], at: () => true });
+}
+const shape = l => solidPart(l.uv || (l.input && getInput(l.input) ? '' : l.src));
+function inner(l) { // the part of the layer that shows, 0 to 1
+  const p = shape(l), a = p ? p.q : [0, 0, 1, 1], c = !l.uv && l.crop;
+  const m = l.flip && !l.uv ? [1 - a[2], a[1], 1 - a[0], a[3]] : a, q = c ? [Math.max(m[0], c[0]), Math.max(m[1], c[1]), Math.min(m[2], c[2]), Math.min(m[3], c[3])] : m; return q[2] - q[0] > .01 && q[3] - q[1] > .01 ? q : [0, 0, 1, 1];
+}
+function frameOf(inp, l) { const s = inp.vs.shots[inp.vs.shot] || inp.vs.shots[0], w = l.zx * s.zx, h = l.zy * s.zy; return { s, w, h, x: .5 + (l.x * s.zx + s.x) / 2 - w / 2, y: .5 - (l.y * s.zy + s.y) / 2 - h / 2 }; }
+export function layerBox(inp, l) { const f = frameOf(inp, l), q = inner(l); return { x: (f.x + q[0] * f.w) * 1280, y: (f.y + q[1] * f.h) * 720, w: (q[2] - q[0]) * f.w * 1280, h: (q[3] - q[1]) * f.h * 720, rot: 0 }; }
+export function setLayerBox(inp, l, b) {
+  const { s } = frameOf(inp, l), q = inner(l), w = b.w / 1280 / (q[2] - q[0]), h = b.h / 720 / (q[3] - q[1]), x = b.x / 1280 - q[0] * w, y = b.y / 720 - q[1] * h;
+  l.zx = w / s.zx; l.zy = h / s.zy; l.x = ((x + w / 2 - .5) * 2 - s.x) / s.zx; l.y = ((.5 - y - h / 2) * 2 - s.y) / s.zy;
+}
+export function layerHit(inp, l, fx, fy) { const f = frameOf(inp, l), p = shape(l), u = (fx - f.x) / f.w, v = (fy - f.y) / f.h; return !p || p.at(l.flip && !l.uv ? 1 - u : u, v); }
 // moves or resizes a layer from where the set's maker put it: dx, dy in frame widths and heights, size as a factor
 export function shift(l) { const o = l.o || l; return { dx: (l.x - o.x) / 2, dy: (l.y - o.y) / 2, size: o.zx ? l.zx / o.zx : 1 }; }
 export function setShift(l, { dx, dy, size }) { const o = l.o || (l.o = { x: l.x, y: l.y, zx: l.zx, zy: l.zy }); size = clamp(size, 0.1, 5); l.x = o.x + dx * 2; l.y = o.y + dy * 2; l.zx = o.zx * size; l.zy = o.zy * size; }
