@@ -50,3 +50,13 @@ jobs:
           key: native-win2022-vcpkg-2026-06-24-ffmpeg-core-release-2
       - name: Verify GPU compositor and engine
         run: .\native\scripts\build.ps1 -VcpkgRoot D:\tally-vcpkg -SelfContained
+      - name: Create and test installer
+        run: .\native\scripts\package.ps1
+      - name: Upload Windows installer and checksum
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: TallyStudio-Phase2-Setup-x64
+          path: native/out/Installer/TallyStudio-Phase2-Setup-x64.exe*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

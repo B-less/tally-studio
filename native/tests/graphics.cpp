@@ -44,7 +44,8 @@ int main(){
         for(int i=0;i<=Sting;i++){
             m.keys[0].effect=i;
             auto v=samples();std::cout<<"Effect "<<i<<" samples "<<std::hex<<v[0]<<" "<<v[1]<<" "<<v[2]<<"\n";
-            if(i==Wipe||i==Fly)ensure(v[0]==0xff&&v[2]==0xff0000,"Reveal direction");
+            if(i==Fly)ensure(v[0]==0xff0000&&v[2]==0xff,"Fly enters from right");
+            if(i==Wipe)ensure(v[0]==0xff&&v[2]==0xff0000,"Reveal direction");
             if(i==Slide||i==Cube)ensure(v[0]>0x800000&&v[2]<=0xff&&v[2]>128,"Slide or cube direction");
             if(i==Fade||i==Zoom||i==Merge)ensure((v[1]>>16)>=126&&(v[1]&255)>=126,"Blend failed");
             if(i==Sting)ensure(v[1]!=0xff&&v[1]!=0xff0000,"Stinger mask failed");

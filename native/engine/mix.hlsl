@@ -104,8 +104,9 @@ float4 ps(Vertex v):SV_Target{
     float2 t=float2(q.x*cs+q.y*sn,-q.x*sn+q.y*cs)/(rect.zw*pixels)+.5;
     if(any(t<0)||any(t>1))discard;
     float2 edge=min(t,1-t)*rect.zw*pixels;
-    if(min(edge.x,edge.y)<shape.z)return float4(ink.rgb,shape.y);
+
     if(mode==4&&t.x>p)discard;
+    if(min(edge.x,edge.y)<shape.z)return float4(ink.rgb,shape.y);
     float3 rgb=a.SampleLevel(clampLinear,lerp(crop.xy,1-crop.zw,t),0).rgb;
     return float4(rgb,shape.y);
 }

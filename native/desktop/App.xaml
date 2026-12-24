@@ -3,15 +3,15 @@
  <Application.Resources>
   <Style TargetType="Button">
     <Setter Property="Foreground" Value="#EEF4F8"/>
-    <Setter Property="Background" Value="#263747"/>
+    <Setter Property="Background" Value="#273547"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="Padding" Value="15,10"/>
-    <Setter Property="Margin" Value="0,0,8,0"/>
+    <Setter Property="Padding" Value="11,7"/>
+    <Setter Property="Margin" Value="0,0,5,0"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Template">
      <Setter.Value>
       <ControlTemplate TargetType="Button">
-       <Border x:Name="Chrome" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" CornerRadius="6">
+       <Border x:Name="Chrome" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" CornerRadius="5">
         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
        </Border>
        <ControlTemplate.Triggers>
@@ -31,8 +31,8 @@
    <Setter Property="Foreground" Value="#ABBDCC"/><Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
   <Style x:Key="Card" TargetType="Border">
-   <Setter Property="Background" Value="#172530"/><Setter Property="CornerRadius" Value="10"/>
-   <Setter Property="Padding" Value="20,16"/><Setter Property="Margin" Value="0,0,0,12"/>
+   <Setter Property="Background" Value="#172332"/><Setter Property="CornerRadius" Value="10"/>
+   <Setter Property="Padding" Value="12,10"/><Setter Property="Margin" Value="0,0,0,8"/>
   </Style>
  </Application.Resources>
 </Application>

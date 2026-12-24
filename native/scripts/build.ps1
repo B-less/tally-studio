@@ -9,7 +9,7 @@ function Invoke-Checked([string]$Tool,[string[]]$Arguments) {
 $Root = Split-Path $PSScriptRoot -Parent
 $VcpkgRoot = (Resolve-Path $VcpkgRoot).Path
 $Native = Join-Path $Root 'build\win64'
-$Out = Join-Path $Root 'out\Phase1'
+$Out = Join-Path $Root 'out\Phase2'
 $Platform = Join-Path $VcpkgRoot 'installed\x64-windows'
 $Toolchain = Join-Path $VcpkgRoot 'scripts\buildsystems\vcpkg.cmake'
 $Vcpkg = Join-Path $VcpkgRoot 'vcpkg.exe'
@@ -27,6 +27,7 @@ try {
     $FullRuntime=if ($SelfContained) {'true'} else {'false'}
     Invoke-Checked 'dotnet' @('publish','desktop\Tally.Desktop.csproj','-c','Release','-r','win-x64','--self-contained',$FullRuntime,'-o',$Out)
     Copy-Item -LiteralPath (Join-Path $Native 'Release\Tally.Engine.exe') -Destination $Out -Force
+    Copy-Item -LiteralPath (Join-Path $Native 'Release\Tally.Monitor.dll') -Destination $Out -Force
     # The toolchain copies transitive imports to the native target directory.
     Get-ChildItem (Join-Path $Native 'Release') -Filter '*.dll' | Copy-Item -Destination $Out -Force
     foreach ($Lib in @('avcodec','avformat','avutil')) {

@@ -4,9 +4,9 @@ param([string]$File=(Join-Path $PSScriptRoot 'motion.mp4'),[switch]$Camera,
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $Root=Split-Path $PSScriptRoot -Parent
-$Exe=Join-Path $Root 'out\Phase1\Tally.Engine.exe'
+$Exe=Join-Path $Root 'out\Phase2\Tally.Engine.exe'
 $File=(Resolve-Path $File).Path
-$PipeName='TallyStudio.P1.'+[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$PipeName='TallyStudio.P2.'+[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 if(Get-Process -Name Tally.Engine -ErrorAction SilentlyContinue) { throw 'Close your existing engine before running this isolated test.' }
 if ($SoakMinutes -gt 0 -and !$Camera) { throw 'Use -Camera with -SoakMinutes for a continuous source.' }
 $Child=Start-Process -FilePath $Exe -WorkingDirectory (Split-Path $Exe -Parent) -PassThru

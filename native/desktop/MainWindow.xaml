@@ -1,56 +1,112 @@
 <Window x:Class="Tally.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Tally Studio" Width="770" Height="725"
- MinWidth="620" MinHeight="440" Background="#0D1720" Foreground="#EEF5F9" FontFamily="Segoe UI" FontSize="14"
- WindowStartupLocation="CenterScreen" Loaded="OnLoaded" Closed="OnClosed">
- <ScrollViewer VerticalScrollBarVisibility="Auto">
- <StackPanel Margin="24,19">
-  <DockPanel Margin="0,0,0,18">
-   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Tally.Desktop"
+ Title="Tally Studio" Width="1420" Height="912" MinWidth="990" MinHeight="630" WindowState="Maximized"
+ Background="#0C131E" Foreground="#F3F7FF" FontFamily="Segoe UI" FontSize="13"
+ Loaded="OnLoaded" Closed="OnClosed" UseLayoutRounding="True" WindowStartupLocation="CenterScreen">
+ <Window.Resources>
+  <Style TargetType="TextBox">
+   <Setter Property="Padding" Value="6,5"/><Setter Property="Background" Value="#0E1826"/>
+   <Setter Property="Foreground" Value="White"/><Setter Property="BorderBrush" Value="#39495D"/>
+   <Setter Property="Margin" Value="0,3,5,6"/><Setter Property="CaretBrush" Value="White"/>
+  </Style>
+  <Style TargetType="ComboBox">
+   <Setter Property="Padding" Value="7,5"/><Setter Property="Margin" Value="0,3,5,6"/>
+   <Setter Property="Foreground" Value="#101827"/><Setter Property="Background" Value="#E3EDF5"/>
+  </Style>
+  <Style x:Key="Heading" TargetType="TextBlock">
+   <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="15"/>
+   <Setter Property="Margin" Value="0,0,0,8"/>
+  </Style>
+ </Window.Resources>
+ <Grid Margin="16,9">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="46"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <DockPanel Margin="2,0,0,10">
+   <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+    <Button x:Name="Reconnect" Click="ConnectAgain" Visibility="Collapsed">Reconnect</Button>
     <Button x:Name="RestoreButton" Click="Restore" Visibility="Collapsed">Recover</Button>
     <Button x:Name="OpenProjectButton" Click="OpenProject">Open project</Button>
     <Button x:Name="SaveButton" Click="SaveProject" Margin="0">Save as</Button>
    </StackPanel>
-   <StackPanel Orientation="Horizontal">
-    <Path Fill="#51DAC9" Margin="0,0,12,0" VerticalAlignment="Center" Data="M0,0 H8 V26 H0 Z M12,5 H20 V26 H12 Z M24,12 H32 V26 H24 Z"/>
-    <TextBlock Text="Tally Studio" VerticalAlignment="Center" FontSize="24" FontWeight="SemiBold"/>
+   <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+    <Path Fill="#4CE2C3" Margin="0,0,10,0" VerticalAlignment="Center" Data="M0,0 H7 V24 H0 Z M11,5 H18 V24 H11 Z M22,12 H29 V24 H22 Z"/>
+    <TextBlock Text="Tally Studio" FontSize="22" FontWeight="SemiBold"/>
+    <TextBlock Text="1080p60" Margin="24,0,18,0" VerticalAlignment="Center" Foreground="#B1C2D6"/>
+    <TextBlock x:Name="Signal" Text="Connecting" Foreground="#69E6CA" VerticalAlignment="Center"/>
    </StackPanel>
   </DockPanel>
-  <Border Style="{StaticResource Card}" Background="#103A3D">
-   <StackPanel>
-    <DockPanel>
-     <TextBlock x:Name="Signal" DockPanel.Dock="Right" Foreground="#89ECDB" FontWeight="SemiBold" Text="Connecting"/>
-     <TextBlock Foreground="#89ECDB" FontWeight="SemiBold" Text="PROGRAM    /    1080p60"/>
+  <Grid Grid.Row="1" x:Name="Workspace">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="300"/></Grid.ColumnDefinitions>
+   <Grid Margin="0,0,12,0">
+    <Grid.RowDefinitions>
+     <RowDefinition Height="3.05*"/><RowDefinition Height="Auto"/><RowDefinition Height="1.25*"/>
+     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <UniformGrid Columns="2">
+     <Border Margin="0,0,5,8" BorderBrush="#3CCCB3" BorderThickness="1" CornerRadius="7" Background="#091018">
+      <DockPanel>
+       <Border DockPanel.Dock="Top" Background="#143637" Padding="10,6" CornerRadius="6,6,0,0">
+        <DockPanel><TextBlock Text="PREVIEW" FontWeight="Bold" Foreground="#64E9CF" Margin="0,0,14,0"/>
+         <TextBlock x:Name="PreviewName" TextTrimming="CharacterEllipsis"/></DockPanel>
+       </Border>
+       <local:WideFrame><local:MonitorHost x:Name="PreviewHost"/></local:WideFrame>
+      </DockPanel>
+     </Border>
+     <Border Margin="5,0,0,8" BorderBrush="#FF647D" BorderThickness="1" CornerRadius="7" Background="#091018">
+      <DockPanel>
+       <Border DockPanel.Dock="Top" Background="#422235" Padding="10,6" CornerRadius="6,6,0,0">
+        <DockPanel><TextBlock Text="PROGRAM" FontWeight="Bold" Foreground="#FF91A1" Margin="0,0,14,0"/>
+         <TextBlock x:Name="ProgramName" TextTrimming="CharacterEllipsis"/></DockPanel>
+       </Border>
+       <local:WideFrame><local:MonitorHost x:Name="ProgramHost"/></local:WideFrame>
+      </DockPanel>
+     </Border>
+    </UniformGrid>
+    <Border Grid.Row="1" Style="{StaticResource Card}">
+     <Grid>
+      <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <DockPanel>
+       <Button x:Name="Cut" Click="TakeCut" Width="76" Background="#E9F1FF" Foreground="#102133" FontSize="16">Cut</Button>
+       <Button x:Name="AutoTake" Click="TakeAuto" Width="82" Background="#52DFBF" Foreground="#102133" FontSize="16">Auto</Button>
+       <Button DockPanel.Dock="Right" x:Name="Black" Click="ToggleBlack" Margin="5,0,0,0" Width="106">Fade to black</Button>
+       <UniformGrid x:Name="Keys" Columns="4" Margin="5,0,0,0"/>
+      </DockPanel>
+      <DockPanel Grid.Row="1" Margin="0,8,0,0">
+       <TextBlock Foreground="#A2B6D0" VerticalAlignment="Center" Text="T-BAR" Margin="0,0,12,0"/>
+       <TextBlock x:Name="ProgressLabel" DockPanel.Dock="Right" Width="50" TextAlignment="Right" VerticalAlignment="Center"/>
+       <Slider x:Name="Bar" Maximum="1000" TickFrequency="100" TickPlacement="BottomRight" IsMoveToPointEnabled="True"
+               ValueChanged="SlideBar" SmallChange="10" LargeChange="100" VerticalAlignment="Center"/>
+      </DockPanel>
+     </Grid>
+    </Border>
+    <UniformGrid Grid.Row="2" Columns="5" x:Name="Sources" Margin="0,0,-7,8"/>
+    <DockPanel Grid.Row="3" Margin="0,0,0,8">
+     <Button Click="OpenCamera" x:Name="CameraOpen">Open camera</Button>
+     <Button Click="CloseCamera" x:Name="CameraClose">Close camera</Button>
+     <Button Click="ChooseFile" x:Name="Choose">Open video</Button>
+     <Button Click="CloseFile" x:Name="FileClose">Close video</Button>
+     <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Foreground="#A4B5CB" TextTrimming="CharacterEllipsis" Text="Select a tile to cue it in Preview."/>
     </DockPanel>
-    <TextBlock x:Name="Active" Text="Waiting for engine" FontSize="27" FontWeight="SemiBold" Margin="0,8,0,4" TextTrimming="CharacterEllipsis"/>
-    <TextBlock x:Name="Counters" TextWrapping="Wrap"/>
-   </StackPanel>
-  </Border>
-  <Border Style="{StaticResource Card}">
-   <StackPanel>
-    <TextBlock FontSize="19" FontWeight="SemiBold" Text="Camera"/>
-    <TextBlock x:Name="CameraInfo" Style="{StaticResource Small}" Margin="0,6,0,14"/>
-    <StackPanel Orientation="Horizontal">
-     <Button x:Name="CameraOpen" Click="OpenCamera">Open first camera</Button>
-     <Button x:Name="CameraShow" Click="ShowCamera" Background="#58D6C4" Foreground="#10242B">Send to Program</Button>
-     <Button x:Name="CameraClose" Click="CloseCamera">Close</Button>
-    </StackPanel>
-   </StackPanel>
-  </Border>
-  <Border Style="{StaticResource Card}">
-   <StackPanel>
-    <TextBlock x:Name="Clip" FontSize="19" Text="Video file" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-    <TextBlock x:Name="FileInfo" Style="{StaticResource Small}" Margin="0,6,0,14"/>
-    <StackPanel Orientation="Horizontal">
-     <Button x:Name="Choose" Click="ChooseFile">Open video</Button>
-     <Button x:Name="FileShow" Click="ShowFile" Background="#58D6C4" Foreground="#10242B">Send to Program</Button>
-     <Button x:Name="FileClose" Click="CloseFile">Close</Button>
-    </StackPanel>
-   </StackPanel>
-  </Border>
-  <TextBlock x:Name="Adapter" Style="{StaticResource Small}" Margin="0,5,0,5"/>
-  <TextBlock x:Name="Note" TextWrapping="Wrap" Foreground="#F6CA82" Margin="0,0,0,8"/>
-  <Button x:Name="Reconnect" HorizontalAlignment="Left" Click="ConnectAgain" Visibility="Collapsed">Start or reconnect engine</Button>
-  <TextBlock Style="{StaticResource Small}" Margin="0,10,0,0" Text="Video only. Files start on open and hold their last frame. Close this panel to leave the engine running. Close the Program window to stop it."/>
- </StackPanel>
- </ScrollViewer>
+    <Border Grid.Row="4" Style="{StaticResource Card}" Margin="0">
+     <DockPanel>
+      <TextBlock Text="OVERLAYS" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#BACBE1" Margin="0,0,12,0"/>
+      <UniformGrid x:Name="Channels" Columns="8"/>
+     </DockPanel>
+    </Border>
+   </Grid>
+   <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0" Padding="12">
+    <DockPanel>
+     <UniformGrid x:Name="Tabs" Columns="3" DockPanel.Dock="Top" Margin="0,0,-5,12"/>
+     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="Inspector" Margin="1,0,3,0"/>
+     </ScrollViewer>
+    </DockPanel>
+   </Border>
+  </Grid>
+  <StackPanel Grid.Row="2" Margin="0,7,0,0">
+   <TextBlock x:Name="Note" Foreground="#FFD593" TextWrapping="Wrap"/>
+   <TextBlock x:Name="Counters" Foreground="#A7B7CA" TextTrimming="CharacterEllipsis" FontSize="12"/>
+  </StackPanel>
+ </Grid>
 </Window>

@@ -19,8 +19,16 @@ internal record Input(string State, string Detail, string Mode, long Frames, lon
         _ => $"{State}    /    {Mode}    /    {Frames:N0} frames    /    {PoolMisses} pool misses"
     };
 }
+internal record Box(int X,int Y,int W,int H,int Angle,int Left,int Top,int Right,int Bottom);
+internal record Layer(bool Enabled,int Source,Box A,Box B);
+internal record Scene(Layer[] Layers,bool LayoutB,int Ms);
+internal record Overlay(int Source,int Border,int Color,int Enter,int Exit,int InMs,int OutMs,Box Box,bool On);
+internal record Preset(int Effect,int Ms);
+internal record Mix(int Pg,int Pv,int Selected,bool Black,int BlackMs,Preset[] Keys,Scene[] Scenes,Overlay[] Overlays,int CutPoint);
+internal sealed class Rejected(string message):Exception(message) {}
 internal record Reply(int V, int Id, bool Ok, string Error, string Adapter, string FilePath,
-                      string Program, Input Camera, Input File, long Presented, long Late, long Busy);
+                      string Program, Input Camera, Input File, long Presented, long Late,long Busy,
+                      Mix Mix,string Atlas,int MonitorHz,bool Auto,double Progress,double BlackLevel,string Stinger);
 
 internal sealed class EngineClient : IDisposable
 {
@@ -28,7 +36,7 @@ internal sealed class EngineClient : IDisposable
     private static string PipeName()
     {
         using var identity=WindowsIdentity.GetCurrent();
-        return "TallyStudio.P1." + identity.User!.Value;
+        return "TallyStudio.P2." + identity.User!.Value;
     }
     private readonly string pipeName=PipeName();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -69,19 +77,21 @@ internal sealed class EngineClient : IDisposable
             await Attach(10000);
         }
     }
-    public async Task<Reply> Send(string op="status",string? argument=null)
+    public async Task<Reply> Send(string op="status",string? argument=null,object? body=null)
     {
         if(pipe==null || reader==null) throw new IOException("Disconnected");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         int id=++seq;
         var request=new Dictionary<string,object>{{"v",1},{"id",id},{"op",op}};
-        if(argument!=null) request[op=="file.open"?"path":"source"]=argument;
+        if(body!=null) request["body"]=body;
+        if(argument!=null) request[op is "file.open" or "stinger.load"?"path":"source"]=argument;
         var data=Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request,Json)+"\n");
-        if(data.Length>16384)throw new IOException("Request exceeds the pipe limit");
+        if(data.Length>131072)throw new Rejected("Request exceeds the pipe limit");
         await pipe.WriteAsync(data.AsMemory(),timeout.Token);
         var line=await reader.ReadLineAsync(timeout.Token) ?? throw new EndOfStreamException("Program engine closed.");
         var result=JsonSerializer.Deserialize<Reply>(line,Json);
-        if(result==null || result.V!=1 || !result.Ok || result.Id!=id)
+        if(result!=null && !result.Ok)throw new Rejected(result.Error);
+        if(result==null || result.V!=1 || result.Id!=id)
             throw new IOException(result?.Error ?? "Invalid engine response");
         return result;
     }

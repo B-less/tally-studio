@@ -153,6 +153,7 @@ struct Mixer {
             idle();int index=number(cmd,"index",0,3);
             if(cmd.contains("value"))keys[index]=Preset::read(cmd.at("value"));
             selected=index;
+        }else if(action=="blackTime"){blackMs=number(cmd,"ms",50,10000);
         }else if(action=="black"){
             blackMs=number(cmd,"ms",50,10000);black.go(1.f-black.end,blackMs,t);
         }else if(action=="overlay"){

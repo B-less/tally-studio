@@ -32,7 +32,7 @@ struct Mapped {
 };
 struct Choice {ComPtr<IMFMediaType> type;double score;};
 void choose(IMFSourceReader* r){
-    constexpr DWORD id=MF_SOURCE_READER_FIRST_VIDEO_STREAM;
+    constexpr DWORD id=static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
     std::vector<Choice> choices;
     for(DWORD i=0;i<1024;++i){
         ComPtr<IMFMediaType> t;
@@ -72,7 +72,7 @@ void choose(IMFSourceReader* r){
 } // namespace
 
 void camera(Source& owner){
-    constexpr DWORD id=MF_SOURCE_READER_FIRST_VIDEO_STREAM;
+    constexpr DWORD id=static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
     ComPtr<IMFAttributes> filter;
     check(MFCreateAttributes(&filter,1),"Create camera filter");
     check(filter->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID),"Camera filter");
@@ -94,7 +94,7 @@ void camera(Source& owner){
     check(options->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,TRUE),"Allow camera hardware transforms");
     ComPtr<IMFSourceReader> reader;
     check(MFCreateSourceReaderFromMediaSource(active.source.Get(),options.Get(),&reader),"Open camera reader");
-    check(reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS,FALSE),"Disable other streams");
+    check(reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS),FALSE),"Disable other streams");
     check(reader->SetStreamSelection(id,TRUE),"Select camera video");
     choose(reader.Get());
     ComPtr<IMFMediaType> type;

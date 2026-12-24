@@ -3,9 +3,9 @@ param()
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $Root=Split-Path $PSScriptRoot -Parent
-$Payload=Join-Path $Root 'out\Phase1'
+$Payload=Join-Path $Root 'out\Phase2'
 $Release=Join-Path $Root 'out\Installer'
-$Setup=Join-Path $Release 'TallyStudio-Phase1-Setup-x64.exe'
+$Setup=Join-Path $Release 'TallyStudio-Phase2-Setup-x64.exe'
 function Invoke-Probe([string]$Path,[string]$ArgumentLine) {
     $child=Start-Process -FilePath $Path -ArgumentList $ArgumentLine -WorkingDirectory (Split-Path $Path -Parent) -PassThru
     if (!$child.WaitForExit(120000)) {throw "Timed out while testing $Path"}
