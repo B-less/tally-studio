@@ -62,7 +62,7 @@ void client(Engine& engine,HANDLE pipe,HANDLE stop,HANDLE event){
     }
 }
 } // namespace
-std::wstring pipeName(){return L"\\\\.\\pipe\\TallyStudio.P1."+LocalUser{}.sid;}
+std::wstring pipeName(){return L"\\\\.\\pipe\\TallyStudio.P2."+LocalUser{}.sid;}
 void serve(Engine& engine,HANDLE stop,HANDLE started){
     Apartment apartment;LocalUser account;
     SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES),account.descriptor,FALSE};

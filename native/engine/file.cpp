@@ -58,7 +58,7 @@ void playFile(Source& source,const std::string& path){
     if(params->width<=0||params->height<=0||params->width>3840||params->height>2160)
         throw std::runtime_error("File dimensions outside 3840 by 2160");
     if(params->field_order!=AV_FIELD_UNKNOWN&&params->field_order!=AV_FIELD_PROGRESSIVE)
-        throw std::runtime_error("Use progressive footage in Phase 1");
+        throw std::runtime_error("Use progressive footage in Phase 2");
     bool supported=false;
     for(int i=0;;i++){
         auto* config=avcodec_get_hw_config(codec,i);
@@ -98,7 +98,7 @@ void playFile(Source& source,const std::string& path){
                 throw std::runtime_error("Decoder did not return a D3D11 texture");
             if(f->color_trc==AVCOL_TRC_SMPTE2084||f->color_trc==AVCOL_TRC_ARIB_STD_B67||
                (f->flags&AV_FRAME_FLAG_INTERLACED))
-                throw std::runtime_error("Use progressive SDR footage in Phase 1");
+                throw std::runtime_error("Use progressive SDR footage in Phase 2");
             Tick pts=f->best_effort_timestamp;
             if(!epoch)epoch=now();
             if(pts!=AV_NOPTS_VALUE){

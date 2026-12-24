@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(TallyStudioPhase1 VERSION 0.1.0 LANGUAGES CXX)
+project(TallyStudioPhase2 VERSION 0.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -30,12 +30,24 @@ if(WIN32)
     find_library(AVCODEC NAMES avcodec REQUIRED)
     find_library(AVFORMAT NAMES avformat REQUIRED)
     find_library(AVUTIL NAMES avutil REQUIRED)
-    add_executable(Tally.Engine WIN32 engine/main.cpp engine/engine.cpp engine/gpu.cpp
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS engine/mix.hlsl)
+    file(READ engine/mix.hlsl MIX_SHADER)
+    configure_file(engine/shader.in shader.hpp @ONLY)
+    add_library(compositor STATIC engine/gpu.cpp engine/render.cpp)
+    target_compile_definitions(compositor PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)
+    target_include_directories(compositor PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(compositor PUBLIC core d3d11 dxgi dxguid d3dcompiler windowscodecs ole32)
+    add_library(Tally.Monitor SHARED engine/monitor.cpp)
+    target_link_libraries(Tally.Monitor PRIVATE compositor)
+    add_executable(graphics_tests tests/graphics.cpp)
+    target_link_libraries(graphics_tests PRIVATE compositor)
+    add_test(NAME gpu_pixels COMMAND graphics_tests)
+    add_executable(Tally.Engine WIN32 engine/main.cpp engine/engine.cpp
                                       engine/camera.cpp engine/file.cpp engine/pipe.cpp)
     target_compile_definitions(Tally.Engine PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN
                                NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)
     target_include_directories(Tally.Engine SYSTEM PRIVATE "${FF_INCLUDE}")
-    target_link_libraries(Tally.Engine PRIVATE core d3d11 dxgi dxguid mf mfplat mfreadwrite mfuuid
+    target_link_libraries(Tally.Engine PRIVATE compositor mf mfplat mfreadwrite mfuuid
                           ole32 advapi32 user32 "${AVFORMAT}" "${AVCODEC}" "${AVUTIL}")
     if(MINGW)
         target_link_options(Tally.Engine PRIVATE -municode)

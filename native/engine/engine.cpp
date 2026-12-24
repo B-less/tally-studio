@@ -1,25 +1,10 @@
 #include "win.hpp"
 namespace tally {
-std::wstring wide(const std::string& text){
-    if(text.empty())return {};
-    int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),int(text.size()),nullptr,0);
-    if(n<=0)throw std::runtime_error("Invalid UTF-8");
-    std::wstring result(n,0);
-    MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),int(text.size()),result.data(),n);
-    return result;
-}
-std::string utf8(const std::wstring& text){
-    if(text.empty())return {};
-    int n=WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),nullptr,0,nullptr,nullptr);
-    if(n<=0)throw std::runtime_error("Unable to encode device name");
-    std::string result(n,0);
-    WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),result.data(),n,nullptr,nullptr);
-    return result;
-}
 Source::Source(GPU& g):gpu(g),frames([&g]{
     auto slot=std::make_shared<Frame>();
     slot->image=g.texture(Width,Height,DXGI_FORMAT_B8G8R8A8_UNORM,
                           D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE);
+    check(g.device->CreateShaderResourceView(slot->image.Get(),nullptr,&slot->view),"Input view");
     return slot;
 }),blit(g){}
 void Source::open(std::function<void(Source&)> run){
@@ -62,28 +47,69 @@ Json Source::snapshot()const{
 }
 Json Engine::execute(const Request& r){
     std::string error;
-    Source* s=r.source=="camera"?&cam:&file;
-    switch(r.op){
+    const int index=r.source=="camera"?1:2;
+    Source& source=index==1?cam:file;
+    watching=now();
+    try{
+        switch(r.op){
         case Op::Status:break;
         case Op::Camera:cam.open(camera);break;
         case Op::File:filePath=r.path;file.open([path=r.path](Source& src){playFile(src,path);});break;
-        case Op::Show:
-            if(!s->frames.read())error="No frame available yet";
-            else program=s;
+        case Op::Show:{
+            ensure(bool(source.frames.read()),"No frame available yet");
+            std::lock_guard guard(state);
+            mixer.pg=index;mixer.transition.set(0);mixer.automatic=false;
             break;
-        case Op::Close:
-            if(program.load()==s)program=nullptr;
-            s->close();if(s==&file)filePath.clear();break;
-    }
-    auto* active=program.load();
+        }
+        case Op::Close:{
+            {
+                std::lock_guard guard(state);
+                if(mixer.pg==index)mixer.pg=0;
+                if(mixer.pv==index)mixer.pv=0;
+            }
+            source.close();if(index==2)filePath.clear();break;
+        }
+        case Op::Stinger:{
+            auto pending=readStinger(gpu,r.path);
+            std::lock_guard guard(state);
+            ensure(!mixer.moving(),"Wait for the transition to finish");
+            stinger.swap(pending);stingPath=r.path;break;
+        }
+        case Op::Mix:{
+            std::lock_guard guard(state);
+            if(r.body.at("action")=="preview"){
+                auto id=number(r.body,"input",0,Sources-1);
+                if(id==1||id==2)ensure(bool((id==1?cam:file).frames.read()),"Input is not ready");
+            }
+            mixer.apply(r.body,now());break;
+        }
+        }
+    }catch(const Json::exception&){error="Invalid mixer data";}
+    catch(const std::exception& e){error=e.what();}
+    Mixer snapshot;
+    Tick t=now();
+    {std::lock_guard guard(state);mixer.advance(t);snapshot=mixer;}
+    const char* names[]={"black","camera","file","orbit","dusk"};
     return {{"v",1},{"id",r.id},{"ok",error.empty()},{"error",error},
         {"adapter",gpu.adapter},{"filePath",filePath},{"camera",cam.snapshot()},{"file",file.snapshot()},
-        {"program",active==&cam?"camera":active==&file?"file":"black"},
+        {"program",names[snapshot.pg]},{"atlas",renderer.name()},{"monitorHz",monitorHz.load()},
+        {"mix",snapshot.json()},{"auto",snapshot.automatic},{"progress",snapshot.transition.value(t)},
+        {"blackLevel",snapshot.black.value(t)},{"stinger",stingPath},
         {"presented",presented.load()},{"late",skipped.load()},{"busy",busy.load()}};
 }
 void Engine::render(){
-    const auto* selected=program.load();
-    auto frame=selected?selected->frames.read():nullptr;
-    if(gpu.present(frame))++presented;else ++busy;
+    Tick t=now();
+    Mixer current;std::shared_ptr<Stinger> custom;
+    {std::lock_guard lock(state);mixer.advance(t);current=mixer;custom=stinger;}
+    if(t>=nextRate){
+        auto late=skipped.load(),blocked=busy.load();
+        monitorHz=monitorRate(monitorHz.load(),Tick(late-lastMiss),blocked>lastBusy);
+        lastMiss=late;lastBusy=blocked;nextRate=t+1000000;
+    }
+    bool watch=t>=nextMonitor&&t-watching.load()<1500000;
+    if(watch)nextMonitor=t+1000000/monitorHz.load()-1000;
+    auto c=cam.frames.read(),f=file.frames.read();
+    auto* picture=renderer.render(current,t,c?c->view.Get():nullptr,f?f->view.Get():nullptr,custom.get(),watch);
+    if(gpu.present(picture))++presented;else ++busy;
 }
 } // namespace tally

@@ -1,5 +1,5 @@
 #pragma once
-#include "core.hpp"
+#include "mixer.hpp"
 #include <windows.h>
 #include <d3d11.h>
 #include <d3d11_4.h>
@@ -58,7 +58,7 @@ public:
 };
 std::wstring wide(const std::string&);
 std::string utf8(const std::wstring&);
-struct Frame {ComPtr<ID3D11Texture2D> image;Tick pts=0;};
+struct Frame {ComPtr<ID3D11Texture2D> image;ComPtr<ID3D11ShaderResourceView> view;Tick pts=0;};
 struct GPU {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
@@ -67,9 +67,9 @@ struct GPU {
     ComPtr<IDXGISwapChain1> chain;
     std::recursive_mutex submit;
     std::string adapter;
-    explicit GPU(HWND);
+    explicit GPU(HWND,bool software=false);
     ComPtr<ID3D11Texture2D> texture(int,int,DXGI_FORMAT,UINT flags);
-    bool present(const std::shared_ptr<const Frame>&);
+    bool present(ID3D11Texture2D*);
 };
 class Blitter {
     GPU& gpu;
@@ -102,13 +102,54 @@ struct Source {
 };
 void camera(Source&);
 void playFile(Source&,const std::string&);
+struct Surface {
+    ComPtr<ID3D11Texture2D> texture;
+    ComPtr<ID3D11RenderTargetView> target;
+    ComPtr<ID3D11ShaderResourceView> view;
+};
+using Stinger=std::vector<ComPtr<ID3D11ShaderResourceView>>;
+std::shared_ptr<Stinger> readStinger(GPU&,const std::string&);
+class Renderer {
+    GPU& g;
+    ComPtr<ID3D11VertexShader> vertex;
+    ComPtr<ID3D11PixelShader> pixel;
+    ComPtr<ID3D11SamplerState> sampler;
+    ComPtr<ID3D11Buffer> params;
+    ComPtr<ID3D11BlendState> alpha;
+    ComPtr<ID3D11RasterizerState> raster;
+    Surface blank,cool,warm,from,to,out,preview,atlas;
+    ComPtr<IDXGIKeyedMutex> mutex;
+    Handle shared{nullptr};
+    std::mutex nameLock;
+    std::string resource;
+    std::array<ID3D11ShaderResourceView*,Sources> feeds{};
+    void makeAtlas();
+    void clear(Surface&);
+    void draw(Surface&,ID3D11ShaderResourceView*,Box={},float=1,int=0,int=0,
+              int=0,float=1,int=0,float=0,ID3D11ShaderResourceView* =nullptr,
+              ID3D11ShaderResourceView* =nullptr,float=.5f);
+    void scene(Surface&,const Shot&);
+public:
+    explicit Renderer(GPU&);
+    std::string name(){std::lock_guard guard(nameLock);return resource;}
+    ID3D11Texture2D* render(const Mixer&,Tick,ID3D11ShaderResourceView*,ID3D11ShaderResourceView*,
+                            const Stinger*,bool);
+};
+void graphicsTest();
 struct Engine {
     GPU gpu;
     Source cam,file;
-    std::string filePath; // Accessed only by the pipe thread.
-    std::atomic<Source*> program{nullptr};
+    Renderer renderer;
+    std::mutex state;
+    Mixer mixer;
+    std::string filePath,stingPath;
+    std::shared_ptr<Stinger> stinger;
     std::atomic_uint64_t presented{0},skipped{0},busy{0};
-    explicit Engine(HWND hwnd):gpu(hwnd),cam(gpu),file(gpu){}
+    std::atomic_int monitorHz{20};
+    std::atomic<Tick> watching{0};
+    Tick nextMonitor=0,nextRate=0;
+    std::uint64_t lastMiss=0,lastBusy=0;
+    explicit Engine(HWND hwnd):gpu(hwnd),cam(gpu),file(gpu),renderer(gpu){}
     Json execute(const Request&);
     void render();
 };

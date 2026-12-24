@@ -1,12 +1,29 @@
 #include "win.hpp"
 
 namespace tally {
-GPU::GPU(HWND window){
+std::wstring wide(const std::string& text){
+    if(text.empty())return {};
+    int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),int(text.size()),nullptr,0);
+    if(n<=0)throw std::runtime_error("Invalid UTF-8");
+    std::wstring result(n,0);
+    MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),int(text.size()),result.data(),n);
+    return result;
+}
+std::string utf8(const std::wstring& text){
+    if(text.empty())return {};
+    int n=WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),nullptr,0,nullptr,nullptr);
+    if(n<=0)throw std::runtime_error("Unable to encode device name");
+    std::string result(n,0);
+    WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),result.data(),n,nullptr,nullptr);
+    return result;
+}
+GPU::GPU(HWND window,bool software){
     D3D_FEATURE_LEVEL actual{};
     const D3D_FEATURE_LEVEL wanted[]={D3D_FEATURE_LEVEL_11_0};
-    const auto flags=D3D11_CREATE_DEVICE_BGRA_SUPPORT|D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
-    check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,flags,wanted,1,
+    const auto flags=D3D11_CREATE_DEVICE_BGRA_SUPPORT|(software?0u:UINT(D3D11_CREATE_DEVICE_VIDEO_SUPPORT));
+    check(D3D11CreateDevice(nullptr,software?D3D_DRIVER_TYPE_WARP:D3D_DRIVER_TYPE_HARDWARE,nullptr,flags,wanted,1,
           D3D11_SDK_VERSION,&device,&actual,&context),"Create D3D11 hardware device");
+    if(software)return;
     check(device.As(&video),"D3D11 video device");
     check(context.As(&processing),"D3D11 video context");
     ComPtr<ID3D11Multithread> mt;
@@ -31,17 +48,12 @@ ComPtr<ID3D11Texture2D> GPU::texture(int w,int h,DXGI_FORMAT format,UINT bind){
     check(device->CreateTexture2D(&d,nullptr,&result),"Allocate GPU texture");
     return result;
 }
-bool GPU::present(const std::shared_ptr<const Frame>& frame){
+bool GPU::present(ID3D11Texture2D* texture){
     ComPtr<ID3D11Texture2D> back;
     check(chain->GetBuffer(0,IID_PPV_ARGS(&back)),"Get Program buffer");
     {
         std::lock_guard lock(submit);
-        if(frame) context->CopyResource(back.Get(),frame->image.Get());
-        else{
-            ComPtr<ID3D11RenderTargetView> view;
-            check(device->CreateRenderTargetView(back.Get(),nullptr,&view),"Get black target");
-            const float black[]={0,0,0,1};context->ClearRenderTargetView(view.Get(),black);
-        }
+        context->CopyResource(back.Get(),texture);
     }
     auto hr=chain->Present(0,DXGI_PRESENT_DO_NOT_WAIT);
     if(hr==DXGI_ERROR_WAS_STILL_DRAWING||hr==DXGI_STATUS_OCCLUDED)return false;

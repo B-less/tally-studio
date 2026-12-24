@@ -48,3 +48,5 @@ jobs:
         with:
           path: D:\tally-cache
           key: native-win2022-vcpkg-2026-06-24-ffmpeg-core-release-2
+      - name: Verify GPU compositor and engine
+        run: .\native\scripts\build.ps1 -VcpkgRoot D:\tally-vcpkg -SelfContained

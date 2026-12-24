@@ -27,7 +27,7 @@ struct Window {
     explicit Window(HINSTANCE instance){
         WNDCLASSW klass{};
         klass.hInstance=instance;klass.lpfnWndProc=windowProc;
-        klass.lpszClassName=L"TallyStudioP1Output";klass.hCursor=LoadCursorW(nullptr,IDC_ARROW);
+        klass.lpszClassName=L"TallyStudioP2Output";klass.hCursor=LoadCursorW(nullptr,IDC_ARROW);
         if(!RegisterClassW(&klass))throw std::runtime_error("Register Program window");
         RECT r{0,0,960,540};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
         handle=CreateWindowExW(0,klass.lpszClassName,L"Tally Studio  |  Program",WS_OVERLAPPEDWINDOW,
@@ -45,32 +45,55 @@ void run(HINSTANCE instance){
         try{serve(engine,stop.value,started.value);}
         catch(...){pipeError=std::current_exception();SetEvent(stop.value);SetEvent(started.value);}
     });
-    auto shutdown=[&]{SetEvent(stop.value);ipc.join();};
+    std::exception_ptr renderError;
+    std::thread video;
+    auto shutdown=[&]{
+        SetEvent(stop.value);
+        // DXGI can call into the HWND owner during Present. Keep pumping through shutdown.
+        if(video.joinable()){
+            HANDLE h=video.native_handle();
+            while(MsgWaitForMultipleObjects(1,&h,FALSE,INFINITE,QS_ALLINPUT)==WAIT_OBJECT_0+1){
+                MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))DispatchMessageW(&msg);
+            }
+            video.join();
+        }
+        ipc.join();
+    };
     try{
         WaitForSingleObject(started.value,INFINITE);
-        if(WaitForSingleObject(stop.value,0)!=WAIT_OBJECT_0)ShowWindow(window.handle,SW_SHOW);
-        DeadlineTimer timer;Cadence cadence;Tick epoch=now();bool done=false;
-        while(!done&&WaitForSingleObject(stop.value,0)==WAIT_TIMEOUT){
-            MSG message{};
-            while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
-                if(message.message==WM_QUIT){done=true;break;}
-                TranslateMessage(&message);DispatchMessageW(&message);
+        if(WaitForSingleObject(stop.value,0)!=WAIT_OBJECT_0)ShowWindow(window.handle,SW_SHOWNOACTIVATE);
+        video=std::thread([&]{
+            try{
+                Apartment mta;
+                DeadlineTimer timer;Cadence cadence;Tick epoch=now();
+                HANDLE waits[]={stop.value,nullptr};
+                while(WaitForSingleObject(stop.value,0)==WAIT_TIMEOUT){
+                    if(cadence.poll(now()-epoch)){
+                        engine.skipped=cadence.missed;
+                        engine.render();
+                    }
+                    Tick left=cadence.rate.at(cadence.next)-(now()-epoch);
+                    if(left>0){
+                        waits[1]=timer.arm(left);
+                        if(WaitForMultipleObjects(2,waits,FALSE,INFINITE)==WAIT_FAILED)
+                            throw std::runtime_error("Video clock wait failed");
+                    }
+                }
+            }catch(...){renderError=std::current_exception();SetEvent(stop.value);}
+        });
+        while(WaitForSingleObject(stop.value,0)==WAIT_TIMEOUT){
+            MSG msg{};
+            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+                if(msg.message==WM_QUIT){SetEvent(stop.value);break;}
+                TranslateMessage(&msg);DispatchMessageW(&msg);
             }
-            if(done)break;
-            const Tick elapsed=now()-epoch;
-            if(cadence.poll(elapsed)){
-                engine.skipped=cadence.missed;
-                engine.render();
-            }
-            const auto waitUs=cadence.rate.at(cadence.next)-(now()-epoch);
-            if(waitUs>0){
-                HANDLE waits[]={stop.value,timer.arm(waitUs)};
-                if(MsgWaitForMultipleObjectsEx(2,waits,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE)==WAIT_FAILED)
-                    throw std::runtime_error("Program timing wait failed");
-            }
+            if(MsgWaitForMultipleObjectsEx(1,&stop.value,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE)==WAIT_FAILED)
+                throw std::runtime_error("Window wait failed");
         }
     }catch(...){shutdown();throw;}
-    shutdown();if(pipeError)std::rethrow_exception(pipeError);
+    shutdown();
+    if(renderError)std::rethrow_exception(renderError);
+    if(pipeError)std::rethrow_exception(pipeError);
 }
 } // namespace
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR command,int){

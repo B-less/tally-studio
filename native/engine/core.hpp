@@ -13,7 +13,7 @@ namespace tally {
 using Json=nlohmann::json;
 using Tick=std::int64_t;
 constexpr int Width=1920, Height=1080, Hz=60;
-constexpr std::size_t MaxLine=16384;
+constexpr std::size_t MaxLine=131072;
 struct Rate {
     int num=Hz, den=1;
     // Integer deadlines, relative to one epoch. A late frame never moves the epoch.
@@ -69,8 +69,8 @@ public:
     }
     void clear(){std::lock_guard lock(gate);latest.reset();}
 };
-enum class Op {Status,Camera,File,Show,Close};
-struct Request {int id;Op op;std::string source,path;};
+enum class Op {Status,Camera,File,Show,Close,Mix,Stinger};
+struct Request {int id;Op op;std::string source,path;Json body{};};
 inline bool drivePath(std::string_view p){
     return p.size()>3&&p.size()<=3000&&((p[0]>='A'&&p[0]<='Z')||(p[0]>='a'&&p[0]<='z'))&&
         p[1]==':'&&(p[2]=='\\'||p[2]=='/')&&p.find(':',2)==p.npos&&
@@ -79,7 +79,7 @@ inline bool drivePath(std::string_view p){
 inline Request parse(std::string_view line){
     if(line.size()>MaxLine) throw std::invalid_argument("Request too large");
     auto j=Json::parse(line,[](int depth,Json::parse_event_t,Json&){
-        if(depth>3)throw std::invalid_argument("Unexpected nesting");
+        if(depth>10)throw std::invalid_argument("Unexpected nesting");
         return true;
     });
     if(!j.is_object()||!j.contains("v")||j["v"]!=1||!j["v"].is_number_integer()||
@@ -88,15 +88,18 @@ inline Request parse(std::string_view line){
     Request r{j.at("id").get<int>(),Op::Status,{},{}};
     const auto op=j.at("op").get<std::string>();
     if(op=="camera.open")r.op=Op::Camera;
-    else if(op=="file.open"){
-        r.op=Op::File;r.path=j.at("path").get<std::string>();
-        if(!drivePath(r.path))throw std::invalid_argument("Choose an absolute local file path");
+    else if(op=="mix"){
+        if(j.size()!=4||!j.at("body").is_object())throw std::invalid_argument("Invalid mixer message");
+        r.op=Op::Mix;r.body=j.at("body");return r;
+    }else if(op=="file.open"||op=="stinger.load"){
+        r.op=op=="file.open"?Op::File:Op::Stinger;r.path=j.at("path").get<std::string>();
+        if(!(r.op==Op::Stinger&&r.path.empty())&&!drivePath(r.path))throw std::invalid_argument("Choose an absolute local file path");
     }else if(op=="source.show"||op=="source.close"){
         r.op=op=="source.show"?Op::Show:Op::Close;
         r.source=j.at("source").get<std::string>();
         if(r.source!="camera"&&r.source!="file")throw std::invalid_argument("Invalid source");
     }else if(op!="status")throw std::invalid_argument("Unknown command");
-    if(j.size()!=(r.op==Op::File||r.op==Op::Show||r.op==Op::Close?4u:3u))
+    if(j.size()!=(r.op==Op::File||r.op==Op::Stinger||r.op==Op::Show||r.op==Op::Close?4u:3u))
         throw std::invalid_argument("Unexpected fields");
     return r;
 }
