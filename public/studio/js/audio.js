@@ -77,12 +77,13 @@ function routeListen(src) {
 }
 
 const DEF = { delay: 0, eq: { on: false, low: 0, mid: 0, high: 0 }, comp: { on: false, threshold: -24, ratio: 4 }, gate: { on: false, threshold: -50 } };
+// fills gaps in place: the settings window holds on to eq, comp and gate while the mixer keeps calling this
 export function audioDefaults(a) {
   a.buses = typeof a.buses === 'string' ? a.buses : 'M';
   a.delay = +a.delay || 0;
-  a.eq = Object.assign({}, DEF.eq, a.eq || {});
-  a.comp = Object.assign({}, DEF.comp, a.comp || {});
-  a.gate = Object.assign({}, DEF.gate, a.gate || {});
+  a.eq = Object.assign(a.eq || {}, { ...DEF.eq, ...a.eq });
+  a.comp = Object.assign(a.comp || {}, { ...DEF.comp, ...a.comp });
+  a.gate = Object.assign(a.gate || {}, { ...DEF.gate, ...a.gate });
   a.solo = !!a.solo;
   return a;
 }

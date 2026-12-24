@@ -56,6 +56,10 @@ Changes are live, so a red label warns you when the thing you are editing is on 
 
 Press **D** or click **Draw**, then draw on Program with a pen, highlighter, line, arrow, circle or box. Drawings are part of the recording and the stream. **Ctrl+Z** undoes, **Delete** clears and **Esc** finishes. They can fade away by themselves, or clear when another input goes on air.
 
+## Input settings
+
+Click the cog on a tile. The input's picture stays in view on the right, with playback controls and a sound meter, while you work through the tabs: source, picture, colour correction, chroma key, audio, PTZ and automation, whichever apply. An orange dot marks a tab that is in use. The bar at the top turns green, with a warning, while the input is on air, because changes show straight away. Every slider has a box for an exact value; double-click a slider to reset it. **FX** in the audio mixer opens the Audio tab.
+
 ## Videos stop when they leave Program
 
 When a video, playlist, audio file or photo slideshow goes off air, it stops, and so does its sound. During a transition it keeps playing until the transition ends. It carries on while it is still on air in an overlay or a scene. Cameras, screen shares, guests and network streams are live and never stop. To keep one playing off air, for example a looping background, turn off **Stop when it leaves Program** in its settings.

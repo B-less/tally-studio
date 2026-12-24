@@ -326,7 +326,7 @@ function buildMaster() {
     const rb = e.target.closest('[data-bus]');
     if (rb) { const k = rb.dataset.bus, a = inp.audio; a.buses = a.buses.includes(k) ? a.buses.split(k).join('') : a.buses + k; changed(); return; }
     const b = e.target.closest('[data-a]'); if (!b) return;
-    if (b.dataset.a === 'fx') { editInput(inp, false); return; }
+    if (b.dataset.a === 'fx') { editInput(inp, false, 'audio'); return; }
     if (b.dataset.a === 'solo') inp.audio.solo = !inp.audio.solo;
     if (b.dataset.a === 'mute') inp.audio.mute = !inp.audio.mute;
     if (b.dataset.a === 'afv') inp.audio.afv = !inp.audio.afv;
@@ -480,9 +480,14 @@ async function mediaLibrary() { try { const r = await fetch('/api/media'); retur
 export function addDialog() { openAdd(dlg('addDlg', 'xwide'), H, editInput); }
 
 /* ---------- input editor ---------- */
-export async function editInput(inp, isNew) {
+let editTab = 'src'; // the tab that was open last, so going from input to input stays on it
+const sec = name => `<h3 class="ist">${name}</h3>`;
+const tog = (id, on, label, hint = '') => `<label class="tg"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span><input type="checkbox" role="switch" id="${id}" ${on ? 'checked' : ''}></label>`;
+// slider with a number box. def: the neutral value (null: none), m: shown value = value * m
+const rng = (label, attrs, def, unit, m) => `<div class="lf rng" data-def="${def ?? ''}" data-m="${m}"><span>${label}</span><input type="range" ${attrs} aria-label="${label}"><span class="unit"><input type="number" class="rv" aria-label="${label} value"><i>${unit}</i></span></div>`;
+export async function editInput(inp, isNew, tab) {
   if (!inp) return;
-  const d = dlg('inputDlg', 'wide');
+  const d = dlg('inputDlg');
   const T = inp.title, t = inp.type;
   const [lib, devs] = await Promise.all([
     ['video', 'list', 'image', 'audiofile', 'photos'].includes(t) ? mediaLibrary() : [],
@@ -493,7 +498,7 @@ export async function editInput(inp, isNew) {
   switch (t) {
     case 'camera':
       typeHtml = `<label class="lf">Camera <select id="fCam">${opt('', 'Default camera', !inp.device)}${devs.cams.map(c => opt(c.id, c.label, c.id === inp.device)).join('')}</select></label>
-        <label class="lchk"><input type="checkbox" id="fWithMic" ${inp.withMic ? 'checked' : ''}> Include a microphone with this camera</label>
+        ${tog('fWithMic', inp.withMic, 'Include a microphone with this camera')}
         <label class="lf">Microphone <select id="fMic">${opt('', 'Default microphone', !inp.micDevice)}${devs.mics.map(c => opt(c.id, c.label, c.id === inp.micDevice)).join('')}</select></label>
         <div class="cols2"><label class="lf">Camera size <select id="fCamRes">${[['', 'Same as the output'], ['640x480', '640 x 480'], ['1280x720', '1280 x 720'], ['1920x1080', '1920 x 1080'], ['2560x1440', '2560 x 1440'], ['3840x2160', '3840 x 2160']].map(([v, l]) => opt(v, l, v === inp.camRes)).join('')}</select></label>
         <label class="lf">Camera rate <select id="fCamFps">${[[0, 'Same as the output'], [25, '25 fps'], [30, '30 fps'], [50, '50 fps'], [60, '60 fps']].map(([v, l]) => opt(v, l, v === inp.camFps)).join('')}</select></label></div>
@@ -503,19 +508,18 @@ export async function editInput(inp, isNew) {
       typeHtml = `<label class="lf">Microphone <select id="fMic">${opt('', 'Default microphone', !inp.micDevice)}${devs.mics.map(c => opt(c.id, c.label, c.id === inp.micDevice)).join('')}</select></label>`;
       break;
     case 'screen':
-      typeHtml = `<p class="hint">When you press ${isNew ? 'Add input' : 'Share again'}, the browser asks which screen, window or tab to share. Turn on its audio option to bring the sound into the mixer.</p>${isNew ? '' : '<label class="lchk"><input type="checkbox" id="fReshare"> Share again (pick a new screen or window)</label>'}`;
+      typeHtml = `<p class="hint">When you press ${isNew ? 'Add input' : 'Share again'}, the browser asks which screen, window or tab to share. Turn on its audio option to bring the sound into the mixer.</p>${isNew ? '' : '' + tog('fReshare', false, 'Share again', 'Pick a new screen or window when you press Apply.') + ''}`;
       break;
     case 'video':
       typeHtml = `<label class="lf">From media folder <select id="fLib">${opt('', inp.src ? '(keep current: ' + (inp.srcName || 'file') + ')' : 'Choose a video', true)}${libFor('video').map(f => opt(f.url, f.name)).join('')}</select></label>
         <label class="lf">Or upload <input type="file" id="fFile" accept="video/*"></label><p class="hint" id="fUp">Files you upload are copied into the TallyStudio/media folder so the project can reopen them.</p>
-        <div class="cols2"><label class="lchk"><input type="checkbox" id="fLoop" ${inp.loop ? 'checked' : ''}> Loop</label><label class="lchk"><input type="checkbox" id="fAuto" ${inp.autoplay ? 'checked' : ''}> Play when taken on air</label>
-        <label class="lchk"><input type="checkbox" id="fRestart" ${inp.restart ? 'checked' : ''}> Start from the beginning when taken on air (if paused)</label><label class="lchk"><input type="checkbox" id="fStopOff" ${inp.stopOff ? 'checked' : ''}> Stop when it leaves Program</label></div>`;
+        ${sec('Playback')}${tog('fLoop', inp.loop, 'Loop')}${tog('fAuto', inp.autoplay, 'Play when it goes on air')}${tog('fRestart', inp.restart, 'Start from the beginning each time', 'Off: carries on from where it stopped.')}${tog('fStopOff', inp.stopOff, 'Stop when it leaves Program', 'Turn off to keep it running off air, for a looping background.')}`;
       break;
     case 'list': {
       const sel = new Set(inp.list.items.map(i => i.url));
       typeHtml = `<div class="lf">Videos <div class="libsel" id="fList">${libFor('video').map(f => `<label><input type="checkbox" value="${esc(f.url)}" data-name="${esc(f.name)}" ${sel.has(f.url) ? 'checked' : ''}> ${esc(f.name)}</label>`).join('') || '<span class="hint">No videos in the media folder yet. Upload some below.</span>'}</div></div>
         <label class="lf">Upload more <input type="file" id="fFiles" accept="video/*" multiple></label><p class="hint" id="fUp">Videos play in the order shown (alphabetical). Uploads go into the media folder.</p>
-        <div class="cols2"><label class="lchk"><input type="checkbox" id="fLoopList" ${inp.list.loop ? 'checked' : ''}> Loop the playlist</label><label class="lchk"><input type="checkbox" id="fAuto" ${inp.autoplay ? 'checked' : ''}> Play when taken on air</label><label class="lchk"><input type="checkbox" id="fStopOff" ${inp.stopOff ? 'checked' : ''}> Stop when it leaves Program</label></div>`;
+        ${sec('Playback')}${tog('fLoopList', inp.list.loop, 'Loop the playlist')}${tog('fAuto', inp.autoplay, 'Play when it goes on air')}${tog('fStopOff', inp.stopOff, 'Stop when it leaves Program', 'Turn off to keep it running off air, for a looping background.')}`;
       break;
     }
     case 'netstream':
@@ -526,7 +530,7 @@ export async function editInput(inp, isNew) {
     case 'audiofile':
       typeHtml = `<label class="lf">From media folder <select id="fLib">${opt('', inp.src ? '(keep current: ' + (inp.srcName || 'file') + ')' : 'Choose an audio file', true)}${libFor('audio').map(f => opt(f.url, f.name)).join('')}</select></label>
         <label class="lf">Or upload <input type="file" id="fFile" accept="audio/*"></label><p class="hint" id="fUp">MP3, WAV, AAC or OGG. Uploads go into the media folder.</p>
-        <div class="cols2"><label class="lchk"><input type="checkbox" id="fLoop" ${inp.loop ? 'checked' : ''}> Loop</label><label class="lchk"><input type="checkbox" id="fAuto" ${inp.autoplay ? 'checked' : ''}> Play when taken on air</label><label class="lchk"><input type="checkbox" id="fStopOff" ${inp.stopOff ? 'checked' : ''}> Stop when it leaves Program</label></div>`;
+        ${sec('Playback')}${tog('fLoop', inp.loop, 'Loop')}${tog('fAuto', inp.autoplay, 'Play when it goes on air')}${tog('fStopOff', inp.stopOff, 'Stop when it leaves Program', 'Turn off to keep it running off air, for a looping background.')}`;
       break;
     case 'image':
       typeHtml = `<label class="lf">From media folder <select id="fLib">${opt('', inp.src ? '(keep current: ' + (inp.srcName || 'image') + ')' : 'Choose an image', true)}${libFor('image').map(f => opt(f.url, f.name)).join('')}</select></label>
@@ -542,15 +546,15 @@ export async function editInput(inp, isNew) {
         <label class="lf">Crossfade <select id="fFade">${[[0, 'None (cut)'], [0.5, '0.5 s'], [1, '1 s'], [2, '2 s'], [3, '3 s']].map(([v, l]) => opt(v, l, v === s.fade)).join('')}</select></label>
         <label class="lf">Fit <select id="fFit">${opt('cover', 'Fill the frame', s.fit === 'cover')}${opt('contain', 'Show the whole photo', s.fit !== 'cover')}</select></label>
         <label class="lf">Background <input type="color" id="fBg" value="${esc(inp.bg)}"></label></div>
-        <div class="cols2"><label class="lchk"><input type="checkbox" id="fMotion" ${s.motion ? 'checked' : ''}> Slow zoom</label><label class="lchk"><input type="checkbox" id="fShowLoop" ${s.loop ? 'checked' : ''}> Start again after the last photo</label>
-        <label class="lchk"><input type="checkbox" id="fFromStart" ${s.fromStart ? 'checked' : ''}> Start from the first photo when taken on air</label><label class="lchk"><input type="checkbox" id="fStopOff" ${inp.stopOff ? 'checked' : ''}> Stop when it leaves Program</label></div>`;
+        <div class="cols2">${tog('fMotion', s.motion, 'Slow zoom')}${tog('fShowLoop', s.loop, 'Start again after the last photo')}
+        ${tog('fFromStart', s.fromStart, 'Start from the first photo when taken on air')}${tog('fStopOff', inp.stopOff, 'Stop when it leaves Program', 'Turn off to keep it running off air, for a looping background.')}</div>`;
       break;
     }
     case 'delay': {
       const v = inp.delay;
       typeHtml = `<label class="lf">Show <select id="fDSrc">${opt('pgm', 'Program', v.source === 'pgm')}${S.inputs.filter(i => i.id !== inp.id && !['delay', 'audio', 'audiofile'].includes(i.type)).map(i => opt(i.id, `${inputNum(i.id)}: ${i.name}`, i.id === v.source)).join('')}</select></label>
         <label class="lf">Delay (seconds) <input type="number" id="fDSec" min="0.5" max="${MAX_DELAY}" step="0.5" value="${v.sec}"></label>
-        <label class="lchk"><input type="checkbox" id="fDSnd" ${v.sound ? 'checked' : ''}> Delay the input's sound too</label>
+        ${tog('fDSnd', v.sound, 'Delay the input\'s sound too')}
         <p class="hint">The picture appears once the delay has filled. Program is delayed without sound, because its own sound would come back into the mix. Changing the source or the output size starts the delay again.</p>`;
       break;
     }
@@ -578,8 +582,8 @@ export async function editInput(inp, isNew) {
       typeHtml = `<label class="lf">Buffer length <select id="fRSec">${[4, 6, 8, 10, 15, 20, 30].map(s => opt(s, s + ' seconds', s === r.sec)).join('')}</select></label>
         ${[0, 1, 2, 3].map(a => `<label class="lf">Angle ${'ABCD'[a]} <select data-angle="${a}">${a ? opt('', 'Off', !r.sources[a]) : ''}${opt('pgm', 'Program output', r.sources[a] === 'pgm')}${S.inputs.filter(i => i.type !== 'replay').map(i => opt(i.id, `${inputNum(i.id)}: ${i.name}`, i.id === r.sources[a])).join('')}</select></label>`).join('')}
         <p class="hint">Record up to four camera angles at once. More angles means a shorter buffer: 30 s for one or two angles, 20 s for three, 12 s for four.</p>
-        <label class="lchk"><input type="checkbox" id="fRTake" ${r.autoTake ? 'checked' : ''}> Take the replay to program when it plays</label>
-        <label class="lchk"><input type="checkbox" id="fRRet" ${r.autoReturn ? 'checked' : ''}> Go back to the previous input when the clip ends</label>
+        ${tog('fRTake', r.autoTake, 'Take the replay to program when it plays')}
+        ${tog('fRRet', r.autoReturn, 'Go back to the previous input when the clip ends')}
         <p class="hint">Use Mark then a speed in the Instant replay block (or on the Tally Switcher). Longer buffers use more memory.</p>`;
       break;
     }
@@ -597,71 +601,147 @@ export async function editInput(inp, isNew) {
         <div id="fLive"></div>
         <div data-tpl="headline"><label class="lf">Headline <input type="text" data-t="headline" maxlength="60"></label><label class="lf">Subtext <input type="text" data-t="sub" maxlength="90"></label></div>
         <label class="lf">Accent <input type="color" data-t="accent"></label>
-        <label class="lchk"><input type="checkbox" id="fBgOn" ${T.bg ? 'checked' : ''}> Solid background (off = transparent, for overlays)</label>
+        ${tog('fBgOn', T.bg, 'Solid background (off = transparent, for overlays)')}
         <label class="lf" id="fBgRow">Background <input type="color" id="fTBg" value="${esc(T.bg || '#0c1216')}"></label>`;
       break;
   }
-  const pic = PIC_TYPES.includes(t) ? `<div class="sec"><p class="sectitle">Picture</p>
-      <label class="lf">Zoom <input type="range" id="fZoom" min="0.1" max="5" step="0.01" value="${inp.zoom}"></label>
-      <label class="lf">Pan left / right <input type="range" id="fPanX" min="-1.5" max="1.5" step="0.01" value="${inp.panX}"></label>
-      <label class="lf">Pan up / down <input type="range" id="fPanY" min="-1.5" max="1.5" step="0.01" value="${inp.panY}"></label>
-      <div class="cols2"><label class="lf">Crop left <input type="range" data-crop="l" min="0" max="0.45" step="0.005" value="${inp.crop.l}"></label><label class="lf">Crop right <input type="range" data-crop="r" min="0" max="0.45" step="0.005" value="${inp.crop.r}"></label>
-      <label class="lf">Crop top <input type="range" data-crop="t" min="0" max="0.45" step="0.005" value="${inp.crop.t}"></label><label class="lf">Crop bottom <input type="range" data-crop="b" min="0" max="0.45" step="0.005" value="${inp.crop.b}"></label></div>
-      <div class="cols2"><label class="lf">Rotate <select id="fRot">${[0, 90, 180, 270].map(v => opt(v, v + '°', v === (inp.rot || 0))).join('')}</select></label>
-      <div class="lbtns" style="align-items:center"><label class="lchk"><input type="checkbox" id="fFlipH" ${inp.flipH ? 'checked' : ''}> Mirror</label><label class="lchk"><input type="checkbox" id="fFlipV" ${inp.flipV ? 'checked' : ''}> Flip</label></div></div>
-      <div class="lbtns"><button type="button" class="lbtn" id="fPicReset">Reset picture</button></div></div>
-      <div class="sec"><p class="sectitle">Colour correction</p>
-      <label class="lchk"><input type="checkbox" id="fCc" ${inp.cc.on ? 'checked' : ''}> Correct colour</label>
-      <div id="fCcBox"><div class="cols2">${[['bright', 'Brightness'], ['contrast', 'Contrast'], ['sat', 'Saturation'], ['hue', 'Hue'], ['temp', 'Cool / warm']].map(([k, l]) => `<label class="lf">${l} <input type="range" data-cc="${k}" min="-1" max="1" step="0.01" value="${inp.cc[k]}"></label>`).join('')}</div>
-      <div class="lbtns"><button type="button" class="lbtn" id="fCcReset">Reset colour</button><button type="button" class="lbtn" id="fScopes">Open scopes</button></div>
-      <p class="hint">Double-click a slider to reset it. Scopes show the waveform and vectorscope of preview or program.</p></div></div>` : '';
+  const pic = PIC_TYPES.includes(t) ? `${sec('Position')}
+      ${rng('Zoom', `id="fZoom" min="0.1" max="5" step="0.01" value="${inp.zoom}"`, 1, '%', 100)}
+      ${rng('Left / right', `id="fPanX" min="-1.5" max="1.5" step="0.01" value="${inp.panX}"`, 0, '%', 100)}
+      ${rng('Up / down', `id="fPanY" min="-1.5" max="1.5" step="0.01" value="${inp.panY}"`, 0, '%', 100)}
+      ${sec('Crop')}
+      ${[['l', 'Left'], ['r', 'Right'], ['t', 'Top'], ['b', 'Bottom']].map(([k, l]) => rng(l, `data-crop="${k}" min="0" max="0.45" step="0.005" value="${inp.crop[k]}"`, 0, '%', 100)).join('')}
+      ${sec('Orientation')}
+      <div class="lf">Rotate <div class="seg" id="fRot">${[0, 90, 180, 270].map(v => `<button type="button" data-rot="${v}">${v}°</button>`).join('')}</div></div>
+      ${tog('fFlipH', inp.flipH, 'Mirror', 'Swaps left and right.')}${tog('fFlipV', inp.flipV, 'Flip', 'Turns the picture upside down.')}
+      <div class="lbtns"><button type="button" class="lbtn" id="fPicReset">Reset picture</button></div>` : '';
+  const cc = PIC_TYPES.includes(t) ? `${tog('fCc', inp.cc.on, 'Colour correction', 'Match cameras to each other, or fix a dull or tinted picture.')}
+      <div id="fCcBox" class="fxbox">${[['bright', 'Brightness'], ['contrast', 'Contrast'], ['sat', 'Saturation'], ['hue', 'Hue'], ['temp', 'Cool / warm']].map(([k, l]) => rng(l, `data-cc="${k}" min="-1" max="1" step="0.01" value="${inp.cc[k]}"`, 0, '', 100)).join('')}
+      <div class="lbtns"><button type="button" class="lbtn" id="fCcReset">Reset colour</button><button type="button" class="lbtn" id="fScopes" title="Closes this window and shows the waveform and vectorscope">Open scopes</button></div></div>` : '';
   const pz = inp.ptz;
-  const ptzSec = ['camera', 'netstream'].includes(t) ? `<div class="sec"><p class="sectitle">PTZ camera</p>
-      <label class="lchk"><input type="checkbox" id="fPtz" ${pz.on ? 'checked' : ''}> This is a PTZ camera (VISCA over IP)</label>
-      <div id="fPtzBox"><div class="cols2"><label class="lf">Camera IP <input type="text" id="fPtzHost" value="${esc(pz.host)}" placeholder="192.168.1.80"></label>
+  const ptzSec = ['camera', 'netstream'].includes(t) ? `${tog('fPtz', pz.on, 'Control this camera', 'For PTZ cameras that use VISCA over IP.')}
+      <div id="fPtzBox" class="fxbox"><label class="lf">Camera IP <input type="text" id="fPtzHost" value="${esc(pz.host)}" placeholder="192.168.1.80"></label>
       <label class="lf">Protocol <select id="fPtzProto">${opt('sony', 'VISCA over IP (Sony, UDP 52381)', pz.proto === 'sony')}${opt('udp', 'VISCA UDP (PTZOptics, 1259)', pz.proto === 'udp')}${opt('tcp', 'VISCA TCP (PTZOptics, 5678)', pz.proto === 'tcp')}</select></label>
       <label class="lf">Port <input type="number" id="fPtzPort" value="${pz.port || ''}" placeholder="default"></label>
-      <label class="lf">Preset on preview <select id="fPtzPre">${opt(0, 'None', !pz.previewPreset)}${Array.from({ length: 8 }, (_, k) => opt(k + 1, 'Preset ' + (k + 1), pz.previewPreset === k + 1)).join('')}</select></label></div>
-      <div class="lbtns"><button type="button" class="lbtn" id="fPtzPad">Open PTZ controls</button></div>
-      <p class="hint">"Preset on preview" moves the camera when this input goes to preview, so you can duplicate the input once per shot (like virtual PTZ inputs).</p></div></div>` : '';
+      <label class="lf">Preset on preview <select id="fPtzPre">${opt(0, 'None', !pz.previewPreset)}${Array.from({ length: 8 }, (_, k) => opt(k + 1, 'Preset ' + (k + 1), pz.previewPreset === k + 1)).join('')}</select></label>
+      <p class="hint">The camera moves to this preset when the input goes to preview, so you can duplicate the input once per shot.</p>
+      <div class="lbtns"><button type="button" class="lbtn" id="fPtzPad">Open PTZ controls</button></div></div>` : '';
   const ck = inp.chroma;
-  const chroma = PIC_TYPES.includes(t) || t === 'scene' ? `<div class="sec"><p class="sectitle">Chroma key</p>
-      <label class="lchk"><input type="checkbox" id="fCk" ${ck.on ? 'checked' : ''}> Key out a colour (green or blue screen)</label>
-      <div id="fCkBox"><label class="lf">Key colour <input type="color" id="fCkColor" value="${esc(ck.key)}"></label>
-      <div class="lf">Presets <div class="lbtns"><button type="button" class="lbtn" data-ck="#00b140">Green screen</button><button type="button" class="lbtn" data-ck="#0047bb">Blue screen</button></div></div>
-      <label class="lf">Similarity <input type="range" id="fCkSim" min="0" max="1" step="0.01" value="${ck.sim}"></label>
-      <label class="lf">Softness <input type="range" id="fCkSoft" min="0" max="1" step="0.01" value="${ck.soft}"></label>
-      <label class="lf">Spill removal <input type="range" id="fCkSpill" min="0" max="1" step="0.01" value="${ck.spill}"></label></div></div>` : '';
-  const audio = AV_TYPES.includes(t) ? `<div class="sec"><p class="sectitle">Audio</p>
-      <label class="lchk"><input type="checkbox" id="fAfv" ${inp.audio.afv ? 'checked' : ''}> Audio follows video (only heard while on air)</label>
-      <label class="lf">Balance <input type="range" id="fBal" min="-1" max="1" step="0.05" value="${inp.audio.bal}"></label>
-      <div class="lf">Send to <div class="lbtns busbtns">${['M', ...BUSES].map(b => `<button type="button" class="lbtn${inp.audio.buses.includes(b) ? ' on' : ''}" data-bus="${b}" title="${b === 'M' ? 'Master' : 'Bus ' + b}">${b}</button>`).join('')}</div></div>
-      <label class="lf">Delay (ms) <input type="number" id="fDelay" min="0" max="1000" step="10" value="${inp.audio.delay}"></label>
-      <label class="lchk"><input type="checkbox" id="fEq" ${inp.audio.eq.on ? 'checked' : ''}> EQ</label>
-      <div id="fEqBox" class="cols2">${[['low', 'Low (120 Hz)'], ['mid', 'Mid (1.2 kHz)'], ['high', 'High (7 kHz)']].map(([k, l]) => `<label class="lf">${l} <input type="range" data-eq="${k}" min="-15" max="15" step="0.5" value="${inp.audio.eq[k]}"></label>`).join('')}</div>
-      <label class="lchk"><input type="checkbox" id="fComp" ${inp.audio.comp.on ? 'checked' : ''}> Compressor</label>
-      <div id="fCompBox" class="cols2"><label class="lf">Threshold (dB) <input type="range" id="fCompT" min="-60" max="0" step="1" value="${inp.audio.comp.threshold}"></label><label class="lf">Ratio <input type="range" id="fCompR" min="1" max="20" step="0.5" value="${inp.audio.comp.ratio}"></label></div>
-      <label class="lchk"><input type="checkbox" id="fGate" ${inp.audio.gate.on ? 'checked' : ''}> Noise gate</label>
-      <div id="fGateBox"><label class="lf">Gate threshold (dB) <input type="range" id="fGateT" min="-80" max="-10" step="1" value="${inp.audio.gate.threshold}"></label></div>
-      <p class="hint">EQ, compressor and gate work on this input only. Double-click a slider to reset it. Buses A–G are separate mixes you can listen to, record or stream.</p></div>` : '';
+  const chroma = PIC_TYPES.includes(t) || t === 'scene' ? `${tog('fCk', ck.on, 'Chroma key', 'Makes a green or blue screen see-through.')}
+      <div id="fCkBox" class="fxbox"><div class="lf">Key colour <div class="lbtns"><input type="color" id="fCkColor" value="${esc(ck.key)}" aria-label="Key colour"><button type="button" class="lbtn" data-ck="#00b140">Green screen</button><button type="button" class="lbtn" data-ck="#0047bb">Blue screen</button></div></div>
+      ${rng('Similarity', `id="fCkSim" min="0" max="1" step="0.01" value="${ck.sim}"`, 0.38, '%', 100)}
+      ${rng('Softness', `id="fCkSoft" min="0" max="1" step="0.01" value="${ck.soft}"`, 0.12, '%', 100)}
+      ${rng('Spill removal', `id="fCkSpill" min="0" max="1" step="0.01" value="${ck.spill}"`, 0.6, '%', 100)}
+      <p class="hint">Raise Similarity until the screen is gone, then add Softness to clean up the edges. Spill removal takes green or blue off skin and hair.</p></div>` : '';
+  const au = inp.audio;
+  const audio = AV_TYPES.includes(t) ? `${sec('Level')}
+      ${rng('Volume', `id="fDb" min="-60" max="12" step="0.5" value="${au.db}"`, 0, 'dB', 1)}
+      ${rng('Balance', `id="fBal" min="-1" max="1" step="0.05" value="${au.bal}"`, 0, '', 100)}
+      ${tog('fMute', au.mute, 'Mute')}${tog('fAfv', au.afv, 'Audio follows video', 'Heard only while this input is on air.')}
+      ${sec('Routing')}
+      <div class="lf">Send to <div class="seg">${['M', ...BUSES].map(b => `<button type="button" class="${au.buses.includes(b) ? 'on' : ''}" aria-pressed="${au.buses.includes(b)}" data-bus="${b}" title="${b === 'M' ? 'Master' : 'Bus ' + b}">${b === 'M' ? 'Master' : b}</button>`).join('')}</div></div>
+      <label class="lf">Delay <span class="unit"><input type="number" id="fDelay" min="0" max="1000" step="10" value="${au.delay}"> ms</span></label>
+      <p class="hint">A to G are separate mixes you can listen to, record or stream. Use Delay when the sound is ahead of the picture.</p>
+      ${sec('Processing')}
+      ${tog('fEq', au.eq.on, 'Equaliser')}
+      <div id="fEqBox" class="fxbox">${[['low', 'Low, 120 Hz'], ['mid', 'Mid, 1.2 kHz'], ['high', 'High, 7 kHz']].map(([k, l]) => rng(l, `data-eq="${k}" min="-15" max="15" step="0.5" value="${au.eq[k]}"`, 0, 'dB', 1)).join('')}</div>
+      ${tog('fComp', au.comp.on, 'Compressor', 'Evens out loud and quiet speech.')}
+      <div id="fCompBox" class="fxbox">${rng('Threshold', `id="fCompT" min="-60" max="0" step="1" value="${au.comp.threshold}"`, null, 'dB', 1)}${rng('Ratio', `id="fCompR" min="1" max="20" step="0.5" value="${au.comp.ratio}"`, null, ': 1', 1)}</div>
+      ${tog('fGate', au.gate.on, 'Noise gate', 'Silences the input when nobody is speaking.')}
+      <div id="fGateBox" class="fxbox">${rng('Threshold', `id="fGateT" min="-80" max="-10" step="1" value="${au.gate.threshold}"`, null, 'dB', 1)}</div>` : '';
+  const autoSec = `${sec('GO button')}
+      <p class="hint">What GO on this tile does. Leave it empty to preview this input and run the transition.</p>
+      <textarea id="fGo" class="code" rows="4" placeholder="OverlayInput1In Input=4&#10;Wait 2000&#10;OverlayInput1Out" aria-label="GO actions" spellcheck="false">${esc(inp.go || '')}</textarea>
+      ${sec('Triggers')}
+      <p class="hint">Run actions by themselves when something happens to this input.</p>
+      <div id="fTrig"></div>
+      <div class="lbtns"><button type="button" class="lbtn" id="fTrigAdd">Add trigger</button></div>
+      <p class="hint">One function per line, as in the HTTP API. {input} means this input. Help lists every function.</p>`;
+
+  // tabs: [key, name, content, is it in use]
+  const SRC = { title: 'Title', scene: 'Layers', photos: 'Photos', delay: 'Delay', replay: 'Replay', guest: 'Guest', color: 'Colour', clock: 'Clock', list: 'Playlist' };
+  const moved = () => inp.zoom !== 1 || inp.panX || inp.panY || inp.rot || inp.flipH || inp.flipV || inp.crop.l || inp.crop.r || inp.crop.t || inp.crop.b;
+  const tabs = [
+    ['src', SRC[t] || 'Source', typeHtml, null], ['pic', 'Picture', pic, moved], ['cc', 'Colour correction', cc, () => inp.cc.on], ['key', 'Chroma key', chroma, () => inp.chroma.on],
+    ['audio', 'Audio', audio, () => inp.audio.eq.on || inp.audio.comp.on || inp.audio.gate.on || inp.audio.delay > 0], ['ptz', 'PTZ camera', ptzSec, () => inp.ptz.on], ['auto', 'Automation', autoSec, () => inp.go || (inp.triggers || []).length]
+  ].filter(x => x[2]);
+  const media = ['video', 'list', 'audiofile'].includes(t), loads = ['camera', 'audio', 'video', 'list', 'image', 'audiofile', 'netstream', 'screen'].includes(t);
 
   d.innerHTML = `<form method="dialog" novalidate>
-    <h2>${isNew ? 'Add' : 'Edit'}: ${esc(TYPES[t])}${isNew ? '' : ' · input ' + inputNum(inp.id)}</h2>
-    <div class="lcd">
-      <label class="lf">Name <input type="text" id="fName" maxlength="24" value="${esc(inp.name)}"></label>
-      ${!isNew && canEdit(inp) ? '<div class="lbtns"><button type="button" class="lbtn on" id="fCanvas">Edit on the canvas</button></div>' : ''}${typeHtml}${pic}${chroma}${ptzSec}${audio}
-      <div class="sec"><p class="sectitle">GO button and triggers</p>
-        <label class="lf">GO actions <textarea id="fGo" rows="3" placeholder="Empty: preview this input, then Auto" spellcheck="false" style="font:400 13px/1.5 var(--mono)">${esc(inp.go || '')}</textarea></label>
-        <div id="fTrig"></div>
-        <div class="lbtns"><button type="button" class="lbtn" id="fTrigAdd">Add trigger</button></div>
-        <p class="hint">One function per line, written like the HTTP API: <code>OverlayInput1In Input=4</code>, <code>Wait 2000</code>, <code>SetText Input=3 Value="Hello"</code>. {input} means this input. Triggers run when something happens to this input.</p></div>
-      <p class="err" id="fErr" role="alert"></p>
-    </div>
-    <div class="row-end">
-      ${isNew ? '' : '<button type="button" class="k sp" id="fDel">Delete</button><button type="button" class="k" id="fDup">Duplicate</button>'}
+    <header class="ih">${isNew ? '' : `<span class="mnum">${inputNum(inp.id)}</span>`}<h2>${isNew ? 'Add ' : ''}${esc(TYPES[t])}</h2>
+      <input type="text" id="fName" maxlength="24" value="${esc(inp.name)}" aria-label="Input name" title="Input name"><span class="iair" id="fAir" role="status"></span>
+      <button type="button" class="ix" id="fX" aria-label="Close">✕</button></header>
+    <nav class="inav" role="tablist" aria-label="Settings" aria-orientation="vertical">${tabs.map(x => `<button type="button" role="tab" id="tab-${x[0]}" aria-controls="pane-${x[0]}" data-tab="${x[0]}">${x[1]}<i title="In use"></i></button>`).join('')}</nav>
+    <div class="ipanes">${tabs.map(x => `<section class="ipane" role="tabpanel" id="pane-${x[0]}" aria-labelledby="tab-${x[0]}">${x[2]}</section>`).join('')}</div>
+    <aside class="iview" aria-label="This input">
+      <canvas id="fView" width="640" height="360"></canvas>
+      ${media ? `<div class="itrans"><button type="button" id="fvPlay" aria-label="Play or pause"></button><button type="button" id="fvRe" title="Back to the start" aria-label="Back to the start">&#8634;</button><input type="range" id="fvPos" min="0" max="1000" value="0" aria-label="Position"><output id="fvTime"></output></div>` : ''}
+      ${AV_TYPES.includes(t) ? '<div class="imeter" title="Sound level"><i></i></div>' : ''}
+      <dl id="fInfo"></dl>
+      ${!isNew && canEdit(inp) ? '<button type="button" class="lbtn" id="fCanvas">Edit on the canvas</button>' : ''}
+    </aside>
+    <footer class="ifoot">
+      ${isNew ? '' : '<button type="button" class="k" id="fDel">Delete</button><button type="button" class="k" id="fDup">Duplicate</button>'}
+      <p class="err" id="fErr" role="alert"></p><p class="hint">${isNew ? '' : loads ? 'Changes show straight away. A new source loads when you press Apply.' : 'Changes show straight away.'}</p>
       <button type="button" class="k" id="fCancel">${isNew ? 'Cancel' : 'Close'}</button>
       <button type="submit" class="k green" id="fApply">${isNew ? 'Add input' : 'Apply'}</button>
-    </div></form>`;
+    </footer></form>`;
+  // tabs
+  const showTab = (k, focus) => {
+    if (!tabs.some(x => x[0] === k)) k = tabs[0][0];
+    editTab = k;
+    d.querySelectorAll('[data-tab]').forEach(b => { const on = b.dataset.tab === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
+    d.querySelectorAll('.ipane').forEach(p => p.classList.toggle('hidden', p.id !== 'pane-' + k));
+  };
+  $('.inav', d).addEventListener('click', e2 => { const b = e2.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+  $('.inav', d).addEventListener('keydown', e2 => { const n = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e2.key]; if (!n) return; e2.preventDefault(); showTab(tabs[(tabs.findIndex(x => x[0] === editTab) + n + tabs.length) % tabs.length][0], true); });
+  showTab(isNew ? 'src' : tab || editTab);
+  $('#fX', d).addEventListener('click', () => d.close());
+  // a slider and its number box drive each other; the slider's own handler does the work
+  const ranges = [...d.querySelectorAll('.rng')].map(row => {
+    const el = $('input[type=range]', row), num = $('.rv', row), m = +row.dataset.m, def = row.dataset.def;
+    const dec = Math.max(0, Math.ceil(-Math.log10(+el.step * m) - 1e-9));
+    num.min = +(el.min * m).toFixed(dec); num.max = +(el.max * m).toFixed(dec); num.step = +(el.step * m).toFixed(dec);
+    num.addEventListener('change', () => { if (num.value !== '') el.value = num.value / m; el.dispatchEvent(new Event('input', { bubbles: true })); num.value = (el.value * m).toFixed(dec); });
+    num.addEventListener('keydown', e2 => { if (e2.key === 'Enter') { e2.preventDefault(); num.blur(); } });
+    if (def !== '') { row.title = 'Double-click the slider to reset it'; el.addEventListener('dblclick', () => { el.value = def; el.dispatchEvent(new Event('input', { bubbles: true })); }); }
+    let last = null;
+    return () => {
+      if (el.value === last) return; last = el.value;
+      if (document.activeElement !== num) num.value = (el.value * m).toFixed(dec);
+      const pc = v => (v - el.min) / (el.max - el.min) * 100, a = pc(el.value), b = def === '' ? 0 : pc(def);
+      el.style.setProperty('--a', Math.min(a, b) + '%'); el.style.setProperty('--b', Math.max(a, b) + '%');
+    };
+  });
+  // the picture, transport and state on the right, while the window is open
+  const view = $('#fView', d), vx = view.getContext('2d', { alpha: false }), pos = $('#fvPos', d);
+  let dragPos = false, next = 0;
+  if (media) {
+    $('#fvPlay', d).addEventListener('click', () => togglePlay(inp)); $('#fvRe', d).addEventListener('click', () => restart(inp));
+    pos.addEventListener('input', () => { dragPos = true; seek(inp, pos.value / 1000); }); pos.addEventListener('change', () => { dragPos = false; });
+  }
+  const frame = now => {
+    if (!d.open || !view.isConnected) return;
+    requestAnimationFrame(frame);
+    if (now < next) return;
+    try { renderThumb(vx, inp, Date.now()); } catch (e2) { }
+    const cost = performance.now() - now; next = now + clamp(cost * 8, 40, 1000); // never more than a small share of the time: the show comes first
+    ranges.forEach(f => f());
+    d.querySelectorAll('[data-rot]').forEach(b => { const on = +b.dataset.rot === (inp.rot || 0); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    tabs.forEach(x => $('#tab-' + x[0], d).classList.toggle('used', !!(x[3] && x[3]())));
+    const v = videoEl(inp), dur = v && isFinite(v.duration) ? v.duration || 0 : 0;
+    if (media) {
+      const pb = $('#fvPlay', d), on = !!v && !v.paused; if (pb.dataset.on !== String(on)) { pb.dataset.on = on; pb.innerHTML = on ? '&#10073;&#10073;' : '&#9654;'; pb.classList.toggle('on', on); }
+      if (!dragPos) pos.value = dur ? v.currentTime / dur * 1000 : 0;
+      $('#fvTime', d).textContent = `${fmtTime(v ? v.currentTime : 0)} / ${fmtTime(dur)}`;
+    }
+    const mt = $('.imeter i', d); if (mt) { const ch = A.ch.get(inp.id); mt.style.width = (100 - (ch ? ch.lv : 0) * 100).toFixed(1) + '%'; }
+    const air = isNew ? '' : tallyCache.pgm.has(inp.id) ? 'pgm' : tallyCache.pvw.has(inp.id) ? 'pvw' : 'off', at = $('#fAir', d);
+    if (at.dataset.s !== air) { at.dataset.s = air; at.textContent = { pgm: 'On air: viewers see your changes', pvw: 'In Preview', off: 'Off air' }[air] || ''; d.dataset.air = air; }
+    const m2 = inp.rt.el, w = m2 && (m2.videoWidth || m2.naturalWidth), h = m2 && (m2.videoHeight || m2.naturalHeight);
+    const info = [inp.srcName && ['File', inp.srcName], w && ['Size', `${w} × ${h}`], inp.rt.status && ['Status', inp.rt.status]].filter(Boolean).map(([k, x]) => `<dt>${k}</dt><dd>${esc(x)}</dd>`).join(''), dl = $('#fInfo', d);
+    if (dl._h !== info) { dl._h = info; dl.innerHTML = info; }
+  };
 
   const up = $('#fUp', d), err = $('#fErr', d), applyBtn = $('#fApply', d);
   const live = (sel, fn, ev = 'input') => { const el = $(sel, d); if (el) el.addEventListener(ev, () => { fn(el); changed(); }); return el; };
@@ -758,19 +838,19 @@ export async function editInput(inp, isNew) {
   live('#fPanY', el => { inp.panY = +el.value; });
   live('#fPicReset', () => {
     Object.assign(inp, { zoom: 1, panX: 0, panY: 0, rot: 0, flipH: false, flipV: false }); inp.crop = { l: 0, r: 0, t: 0, b: 0 };
-    $('#fZoom', d).value = 1; $('#fPanX', d).value = 0; $('#fPanY', d).value = 0; $('#fRot', d).value = 0; $('#fFlipH', d).checked = $('#fFlipV', d).checked = false;
+    $('#fZoom', d).value = 1; $('#fPanX', d).value = 0; $('#fPanY', d).value = 0; $('#fFlipH', d).checked = $('#fFlipV', d).checked = false;
     d.querySelectorAll('[data-crop]').forEach(el => { el.value = 0; });
   }, 'click');
-  d.querySelectorAll('[data-crop]').forEach(el => { el.addEventListener('input', () => { inp.crop[el.dataset.crop] = +el.value; changed(); }); el.addEventListener('dblclick', () => { el.value = 0; inp.crop[el.dataset.crop] = 0; changed(); }); });
-  live('#fRot', el => { inp.rot = +el.value; }, 'change');
+  d.querySelectorAll('[data-crop]').forEach(el => { el.addEventListener('input', () => { inp.crop[el.dataset.crop] = +el.value; changed(); }); });
+  d.querySelectorAll('[data-rot]').forEach(b => b.addEventListener('click', () => { inp.rot = +b.dataset.rot; changed(); }));
   live('#fFlipH', el => { inp.flipH = el.checked; }, 'change');
   live('#fFlipV', el => { inp.flipV = el.checked; }, 'change');
   const ccBox = $('#fCcBox', d);
   const syncCc = () => ccBox && ccBox.classList.toggle('hidden', !inp.cc.on);
   live('#fCc', el => { inp.cc.on = el.checked; syncCc(); }, 'change');
-  d.querySelectorAll('[data-cc]').forEach(el => { el.addEventListener('input', () => { inp.cc[el.dataset.cc] = +el.value; changed(); }); el.addEventListener('dblclick', () => { el.value = 0; inp.cc[el.dataset.cc] = 0; changed(); }); });
+  d.querySelectorAll('[data-cc]').forEach(el => { el.addEventListener('input', () => { inp.cc[el.dataset.cc] = +el.value; changed(); }); });
   live('#fCcReset', () => { for (const k of ['bright', 'contrast', 'sat', 'hue', 'temp']) inp.cc[k] = 0; d.querySelectorAll('[data-cc]').forEach(el => { el.value = 0; }); }, 'click');
-  live('#fScopes', () => H.openScopes && H.openScopes(), 'click');
+  live('#fScopes', () => { d.close(); H.openScopes(); }, 'click');
   syncCc();
   // chroma
   const ckBox = $('#fCkBox', d);
@@ -783,18 +863,20 @@ export async function editInput(inp, isNew) {
   d.querySelectorAll('[data-ck]').forEach(b => b.addEventListener('click', () => { inp.chroma.key = b.dataset.ck; $('#fCkColor', d).value = b.dataset.ck; changed(); }));
   syncCk();
   // audio
+  live('#fDb', el => { inp.audio.db = +el.value; });
+  live('#fMute', el => { inp.audio.mute = el.checked; }, 'change');
   live('#fAfv', el => { inp.audio.afv = el.checked; }, 'change');
   live('#fBal', el => { inp.audio.bal = +el.value; });
   d.querySelectorAll('[data-bus]').forEach(b => b.addEventListener('click', () => {
     const k = b.dataset.bus, a = inp.audio;
     a.buses = a.buses.includes(k) ? a.buses.split(k).join('') : a.buses + k;
-    b.classList.toggle('on', a.buses.includes(k)); changed();
+    b.classList.toggle('on', a.buses.includes(k)); b.setAttribute('aria-pressed', a.buses.includes(k)); changed();
   }));
   live('#fDelay', el => { inp.audio.delay = clamp(+el.value || 0, 0, 1000); });
   const fxBox = (cb, box, obj) => { const c = $(cb, d), bx = $(box, d); if (!c) return; const sync = () => bx.classList.toggle('hidden', !c.checked); c.addEventListener('change', () => { obj.on = c.checked; sync(); changed(); }); sync(); };
   if (AV_TYPES.includes(t)) {
     fxBox('#fEq', '#fEqBox', inp.audio.eq); fxBox('#fComp', '#fCompBox', inp.audio.comp); fxBox('#fGate', '#fGateBox', inp.audio.gate);
-    d.querySelectorAll('[data-eq]').forEach(el => { el.addEventListener('input', () => { inp.audio.eq[el.dataset.eq] = +el.value; changed(); }); el.addEventListener('dblclick', () => { el.value = 0; inp.audio.eq[el.dataset.eq] = 0; changed(); }); });
+    d.querySelectorAll('[data-eq]').forEach(el => { el.addEventListener('input', () => { inp.audio.eq[el.dataset.eq] = +el.value; changed(); }); });
     live('#fCompT', el => { inp.audio.comp.threshold = +el.value; });
     live('#fCompR', el => { inp.audio.comp.ratio = +el.value; });
     live('#fGateT', el => { inp.audio.gate.threshold = +el.value; });
@@ -875,6 +957,7 @@ export async function editInput(inp, isNew) {
   d.querySelector('form').addEventListener('submit', async e => {
     e.preventDefault();
     err.textContent = '';
+    const fail = msg => { err.textContent = msg; showTab('src'); };
     let need = isNew;
     if (t === 'camera') {
       const cam = $('#fCam', d).value, mic = $('#fMic', d).value, wmic = $('#fWithMic', d).checked;
@@ -886,7 +969,7 @@ export async function editInput(inp, isNew) {
     if (t === 'screen' && ($('#fReshare', d) || {}).checked) need = true;
     if (t === 'netstream') {
       const u = $('#fUrl', d).value.trim();
-      if (!/^(srt|rtsps?|rtmps?|udp|rtp|https?|tcp):\/\//i.test(u)) { err.textContent = 'Type an address that starts with srt://, rtsp://, rtmp://, udp:// or https://'; return; }
+      if (!/^(srt|rtsps?|rtmps?|udp|rtp|https?|tcp):\/\//i.test(u)) { fail('Type an address that starts with srt://, rtsp://, rtmp://, udp:// or https://'); return; }
       if (u !== inp.url || !inp.rt.el) need = true;
       inp.url = u;
     }
@@ -894,10 +977,10 @@ export async function editInput(inp, isNew) {
       const libv = $('#fLib', d).value;
       const src = pendingSrc || (libv ? { url: libv, name: decodeURIComponent(libv.split('/').pop()) } : null);
       if (src) { inp.src = src.url; inp.srcName = src.name; need = true; }
-      if (!inp.src) { err.textContent = t === 'image' ? 'Choose or upload an image.' : t === 'audiofile' ? 'Choose or upload an audio file.' : 'Choose or upload a video.'; return; }
+      if (!inp.src) { fail(t === 'image' ? 'Choose or upload an image.' : t === 'audiofile' ? 'Choose or upload an audio file.' : 'Choose or upload a video.'); return; }
       if (isNew && inp.name === newInput(t).name.replace(/\s\d+$/, '') && inp.srcName) inp.name = inp.srcName.replace(/\.[^.]+$/, '').slice(0, 24);
     }
-    if (t === 'photos' && isNew && !inp.show.items.length) { err.textContent = 'Add at least one photo.'; return; }
+    if (t === 'photos' && isNew && !inp.show.items.length) { fail('Add at least one photo.'); return; }
     if (t === 'list') {
       const items = [...d.querySelectorAll('#fList input:checked')].map(c => ({ url: c.value, name: c.dataset.name }));
       const before = JSON.stringify(inp.list.items);
@@ -924,6 +1007,8 @@ export async function editInput(inp, isNew) {
     d.close(); changed();
   });
   d.showModal();
+  requestAnimationFrame(frame);
+  const first = isNew ? $('#fName', d) : $('#tab-' + editTab, d); first.focus(); if (isNew) first.select();
 }
 
 /* ---------- replay events ---------- */
