@@ -73,7 +73,10 @@ public partial class MainWindow : Window
         saveDelay.Tick+=(_,_)=>FlushProject();
         Enable();
     }
-    private async void OnLoaded(object sender,RoutedEventArgs e)=>await Start();
+    private async void OnLoaded(object sender,RoutedEventArgs e){
+        await Start();
+        if(App.Probe)await ConsoleProbe();
+    }
     private void OnClosed(object? sender,EventArgs e){
         closed=true;poll.Stop();FlushProject();wall.Dispose();client.Dispose();
     }
@@ -83,7 +86,7 @@ public partial class MainWindow : Window
             await client.Connect();
             var r=await client.Send();
             recovery=null;
-            if(r.Camera.State=="closed"&&r.File.State=="closed"&&r.Mix.Pg==0&&r.Mix.Pv==3&&r.Presented<180){
+            if(!App.Probe&&r.Camera.State=="closed"&&r.File.State=="closed"&&r.Mix.Pg==0&&r.Mix.Pv==3&&r.Presented<180){
                 foreach(string name in new[]{Project.Recovery,Project.Recovery+".bak"}){
                     try{Project.Read(name);recovery=name;break;}catch{}
                 }
@@ -157,7 +160,7 @@ public partial class MainWindow : Window
             Mark(moveA,!m.Scenes[scene].LayoutB,Mint);Mark(moveB,m.Scenes[scene].LayoutB,Mint);
         }
         var project=Project.Capture(r);var fingerprint=project.Fingerprint();
-        if(lastFingerprint!=fingerprint){
+        if(!App.Probe&&lastFingerprint!=fingerprint){
             lastFingerprint=fingerprint;pendingSave=project;recovery=null;
             saveDelay.Stop();saveDelay.Start();
         }

@@ -135,7 +135,7 @@ public:
     ID3D11Texture2D* render(const Mixer&,Tick,ID3D11ShaderResourceView*,ID3D11ShaderResourceView*,
                             const Stinger*,bool);
 };
-void graphicsTest();
+
 struct Engine {
     GPU gpu;
     Source cam,file;
@@ -144,15 +144,17 @@ struct Engine {
     Mixer mixer;
     std::string filePath,stingPath;
     std::shared_ptr<Stinger> stinger;
+    std::atomic_uint64_t rendered{0};
     std::atomic_uint64_t presented{0},skipped{0},busy{0};
     std::atomic_int monitorHz{20};
     std::atomic<Tick> watching{0};
     Tick nextMonitor=0,nextRate=0;
     std::uint64_t lastMiss=0,lastBusy=0;
-    explicit Engine(HWND hwnd):gpu(hwnd),cam(gpu),file(gpu),renderer(gpu){}
+    explicit Engine(HWND hwnd,bool warp=false):gpu(hwnd,warp),cam(gpu),file(gpu),renderer(gpu){}
     Json execute(const Request&);
     void render();
 };
+inline bool warpProbe=false;
 std::wstring pipeName();
 void serve(Engine&,HANDLE,HANDLE);
 } // namespace tally

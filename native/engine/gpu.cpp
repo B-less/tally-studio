@@ -23,9 +23,11 @@ GPU::GPU(HWND window,bool software){
     const auto flags=D3D11_CREATE_DEVICE_BGRA_SUPPORT|(software?0u:UINT(D3D11_CREATE_DEVICE_VIDEO_SUPPORT));
     check(D3D11CreateDevice(nullptr,software?D3D_DRIVER_TYPE_WARP:D3D_DRIVER_TYPE_HARDWARE,nullptr,flags,wanted,1,
           D3D11_SDK_VERSION,&device,&actual,&context),"Create D3D11 hardware device");
-    if(software)return;
+    if(software&&!window)return;
+    if(!software){
     check(device.As(&video),"D3D11 video device");
     check(context.As(&processing),"D3D11 video context");
+    }
     ComPtr<ID3D11Multithread> mt;
     check(context.As(&mt),"D3D multithread protection");mt->SetMultithreadProtected(TRUE);
     ComPtr<IDXGIDevice1> dxgi;check(device.As(&dxgi),"DXGI device");

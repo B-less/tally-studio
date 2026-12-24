@@ -7,7 +7,7 @@ namespace Tally.Desktop;
 // The host owns its own child window. No handle from the control panel is passed to the engine.
 public sealed class MonitorHost : HwndHost
 {
-    [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)]
     private static extern nint CreateWindowExW(int ex,string cls,string name,int style,
         int x,int y,int w,int h,nint parent,nint menu,nint instance,nint args);
     [DllImport("user32.dll")]private static extern bool DestroyWindow(nint handle);
@@ -30,18 +30,21 @@ public sealed class MonitorHost : HwndHost
 internal sealed class MonitorWall : IDisposable
 {
     [DllImport("Tally.Monitor.dll",CallingConvention=CallingConvention.Cdecl,ExactSpelling=true,CharSet=CharSet.Unicode)]
-    private static extern nint TSOpen([In] nint[] hwnd,string name);
+    private static extern nint TSOpen([In] nint[] hwnd,string name,int warp);
     [DllImport("Tally.Monitor.dll",CallingConvention=CallingConvention.Cdecl)]
     private static extern int TSFrame(nint panel);
     [DllImport("Tally.Monitor.dll",CallingConvention=CallingConvention.Cdecl)]
     private static extern void TSClose(nint panel);
+    public int Frames {get;private set;}
     private nint monitor;
     private string current="";
     private readonly DispatcherTimer timer=new(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(24)};
     private long retry;
     public MonitorWall(){
         timer.Tick+=(_,_)=>{
-            if(monitor!=0&&TSFrame(monitor)<0)Dispose();
+            if(monitor==0)return;
+            int result=TSFrame(monitor);
+            if(result<0)Dispose();else Frames+=result;
         };
     }
     public bool Attach(string name,MonitorHost[] hosts)
@@ -50,7 +53,7 @@ internal sealed class MonitorWall : IDisposable
         if(monitor!=0)return true;
         if(name.Length==0||hosts.Any(h=>h.Handle==0)||Environment.TickCount64<retry)return false;
         retry=Environment.TickCount64+1800;
-        monitor=TSOpen(hosts.Select(h=>h.Handle).ToArray(),name);
+        monitor=TSOpen(hosts.Select(h=>h.Handle).ToArray(),name,App.Probe?1:0);
         if(monitor==0)return false;
         current=name;timer.Start();return true;
     }

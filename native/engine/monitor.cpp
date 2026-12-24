@@ -13,9 +13,9 @@ struct Panel {
         D3D11_BOX area{};
     };
     std::array<Tile,7> tiles{};
-    Panel(HWND* hosts,const wchar_t* name){
+    Panel(HWND* hosts,const wchar_t* name,int warp){
         D3D_FEATURE_LEVEL actual{};
-        check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+        check(D3D11CreateDevice(nullptr,warp?D3D_DRIVER_TYPE_WARP:D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,
              nullptr,0,D3D11_SDK_VERSION,&device,&actual,&ctx),"Monitor GPU");
         ComPtr<ID3D11Device1> dev;check(device.As(&dev),"Shared texture device");
         check(dev->OpenSharedResourceByName(name,DXGI_SHARED_RESOURCE_READ|DXGI_SHARED_RESOURCE_WRITE,
@@ -53,8 +53,8 @@ struct Panel {
     }
 };
 }
-extern "C" __declspec(dllexport) void* __cdecl TSOpen(HWND* hosts,const wchar_t* name){
-    try{return new Panel(hosts,name);}catch(...){return nullptr;}
+extern "C" __declspec(dllexport) void* __cdecl TSOpen(HWND* hosts,const wchar_t* name,int warp){
+    try{return new Panel(hosts,name,warp);}catch(...){return nullptr;}
 }
 extern "C" __declspec(dllexport) int __cdecl TSFrame(void* p){
     return static_cast<Panel*>(p)->tick();

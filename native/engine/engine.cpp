@@ -53,8 +53,8 @@ Json Engine::execute(const Request& r){
     try{
         switch(r.op){
         case Op::Status:break;
-        case Op::Camera:cam.open(camera);break;
-        case Op::File:filePath=r.path;file.open([path=r.path](Source& src){playFile(src,path);});break;
+        case Op::Camera:ensure(bool(gpu.video),"Video devices disabled during WARP test");cam.open(camera);break;
+        case Op::File:ensure(bool(gpu.video),"File input disabled during WARP test");filePath=r.path;file.open([path=r.path](Source& src){playFile(src,path);});break;
         case Op::Show:{
             ensure(bool(source.frames.read()),"No frame available yet");
             std::lock_guard guard(state);
@@ -92,7 +92,7 @@ Json Engine::execute(const Request& r){
     const char* names[]={"black","camera","file","orbit","dusk"};
     return {{"v",1},{"id",r.id},{"ok",error.empty()},{"error",error},
         {"adapter",gpu.adapter},{"filePath",filePath},{"camera",cam.snapshot()},{"file",file.snapshot()},
-        {"program",names[snapshot.pg]},{"atlas",renderer.name()},{"monitorHz",monitorHz.load()},
+        {"rendered",rendered.load()},{"program",names[snapshot.pg]},{"atlas",renderer.name()},{"monitorHz",monitorHz.load()},
         {"mix",snapshot.json()},{"auto",snapshot.automatic},{"progress",snapshot.transition.value(t)},
         {"blackLevel",snapshot.black.value(t)},{"stinger",stingPath},
         {"presented",presented.load()},{"late",skipped.load()},{"busy",busy.load()}};
@@ -110,6 +110,7 @@ void Engine::render(){
     if(watch)nextMonitor=t+1000000/monitorHz.load()-1000;
     auto c=cam.frames.read(),f=file.frames.read();
     auto* picture=renderer.render(current,t,c?c->view.Get():nullptr,f?f->view.Get():nullptr,custom.get(),watch);
+    ++rendered;
     if(gpu.present(picture))++presented;else ++busy;
 }
 } // namespace tally

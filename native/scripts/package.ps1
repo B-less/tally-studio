@@ -36,6 +36,7 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
         Invoke-Probe $File '--self-test'
         Write-Host "Installed $Name passed startup check"
     }
+    & (Join-Path $Root 'tests\installed.ps1') -Destination $Destination
     Invoke-Probe (Join-Path $Destination 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 }
 $Hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $Setup).Hash.ToLowerInvariant()

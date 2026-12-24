@@ -36,8 +36,8 @@ struct Window {
     }
     ~Window(){if(handle)DestroyWindow(handle);}
 };
-void run(HINSTANCE instance){
-    Apartment apartment;Foundation mf;Window window(instance);Engine engine(window.handle);
+void run(HINSTANCE instance,bool warp){
+    Apartment apartment;Foundation mf;Window window(instance);Engine engine(window.handle,warp);
     Handle stop(CreateEventW(nullptr,TRUE,FALSE,nullptr)),started(CreateEventW(nullptr,TRUE,FALSE,nullptr));
     if(!stop.value||!started.value)throw std::runtime_error("Engine events unavailable");
     std::exception_ptr pipeError;
@@ -104,8 +104,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR command,int){
             return tally::pipeName().empty() ? 2 : 0;
         } catch (...) { return 3; }
     }
-    try{run(instance);return 0;}
+    bool warp=command&&std::wstring_view(command)==L"--warp-test";
+    tally::warpProbe=warp;
+    try{run(instance,warp);return 0;}
     catch(const std::exception& e){
+        if(warp){OutputDebugStringW(tally::wide(e.what()).c_str());return 4;}
         MessageBoxW(nullptr,tally::wide(e.what()).c_str(),L"Tally Studio engine",MB_OK|MB_ICONERROR);return 1;
     }
 }

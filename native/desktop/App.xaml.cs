@@ -2,9 +2,11 @@ using System.Windows;
 namespace Tally.Desktop;
 public partial class App : Application
 {
+    internal static bool Probe {get;private set;}
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        Probe=e.Args.Contains("--console-test");
         if (e.Args.Contains("--self-test"))
         {
             // Exercise the compiled window and resources without activating any devices.

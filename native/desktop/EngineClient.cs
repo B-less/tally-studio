@@ -27,7 +27,7 @@ internal record Preset(int Effect,int Ms);
 internal record Mix(int Pg,int Pv,int Selected,bool Black,int BlackMs,Preset[] Keys,Scene[] Scenes,Overlay[] Overlays,int CutPoint);
 internal sealed class Rejected(string message):Exception(message) {}
 internal record Reply(int V, int Id, bool Ok, string Error, string Adapter, string FilePath,
-                      string Program, Input Camera, Input File, long Presented, long Late,long Busy,
+                      string Program, Input Camera, Input File, long Rendered,long Presented, long Late,long Busy,
                       Mix Mix,string Atlas,int MonitorHz,bool Auto,double Progress,double BlackLevel,string Stinger);
 
 internal sealed class EngineClient : IDisposable
@@ -36,7 +36,7 @@ internal sealed class EngineClient : IDisposable
     private static string PipeName()
     {
         using var identity=WindowsIdentity.GetCurrent();
-        return "TallyStudio.P2." + identity.User!.Value;
+        return (App.Probe?"TallyStudio.P2.Test.":"TallyStudio.P2.") + identity.User!.Value;
     }
     private readonly string pipeName=PipeName();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -62,6 +62,7 @@ internal sealed class EngineClient : IDisposable
     }
     public async Task Connect()
     {
+        if(App.Probe){await Attach(20000);return;}
         try { await Attach(500); }
         catch (TimeoutException)
         {
