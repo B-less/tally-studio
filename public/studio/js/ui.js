@@ -10,7 +10,7 @@ import { exec, FUNCTIONS } from './commands.js';
 import { NET, kickGuest } from './net.js';
 import { serialize, load, demoProject, listProjects, saveProject, fetchProject, deleteProject, unsaved, finishClosing } from './project.js';
 import { setupCanvas, openCanvas, canEdit } from './canvas.js';
-import { titleParts, fromTemplate, liveParts, FIELDS, cdRun, cdReset, cdSet, parseTime, tickerRun, tickerOn } from './design.js';
+import { titleParts, pictures, fromTemplate, liveParts, FIELDS, cdRun, cdReset, cdSet, parseTime, tickerRun, tickerOn } from './design.js';
 import { buildControls, refreshControls, frameControls } from './controls.js';
 import { ptzPad } from './ptz.js';
 import { openAdd } from './addinput.js';
@@ -611,6 +611,7 @@ export async function editInput(inp, isNew, tab) {
         <div data-tpl="countdown"><label class="lf">Label <input type="text" data-t="cdLabel" maxlength="40"></label></div>
         <p class="hint" data-tpl="score">On the scoreboard the timer shows in place of the period while it runs.</p>
         <div data-tpl="canvas"><p class="hint">A free design: place text, boxes, pictures, clocks and timers anywhere on the canvas.</p></div>
+        <div id="fPics"></div>
         <div id="fLive"></div>
         <div data-tpl="headline"><label class="lf">Headline <input type="text" data-t="headline" maxlength="60"></label><label class="lf">Subtext <input type="text" data-t="sub" maxlength="90"></label></div>
         <label class="lf">Accent <input type="color" data-t="accent"></label>
@@ -819,7 +820,7 @@ export async function editInput(inp, isNew, tab) {
       el.value = T[k] ?? '';
       el.addEventListener('input', () => { T[k] = el.hasAttribute('data-num') ? +el.value || 0 : el.value; changed(); });
     });
-    live('#fTpl', el => { if (el.value === 'canvas' && !T.items.length) T.items = fromTemplate(T); T.template = el.value; showTpl(); liveForm(); }, 'change');
+    live('#fTpl', el => { if (el.value === 'canvas' && !T.items.length) T.items = fromTemplate(T); T.template = el.value; showTpl(); liveForm(); picForm(); }, 'change');
     // countdowns, tickers and linked text, whatever design they are in
     const box = $('#fLive', d);
     const liveForm = () => {
@@ -837,6 +838,21 @@ export async function editInput(inp, isNew, tab) {
       else { const p = partOf(el); if (!p) return; if (el.hasAttribute('data-dur')) { const sec = parseTime(el.value); if (sec) cdSet(p.cd, sec); } else p.h.speed = +el.value; }
       changed(); tick();
     });
+    // pictures and picture placeholders of a free design
+    const pics = $('#fPics', d);
+    const picForm = () => {
+      const list = pictures(T);
+      pics.innerHTML = list.length ? sec('Pictures') + list.map(i => `<div class="liverow picrow" data-pic="${i.id}">${i.url ? `<img src="${esc(i.url)}" alt="">` : '<i class="nopic"></i>'}<b>${esc(i.name || 'Picture')}</b><span class="hint" role="status">${i.url ? esc(i.srcName || '') : 'Empty, not shown on air'}</span><label class="lbtn">${i.url ? 'Change' : 'Choose picture'}<input type="file" accept="image/*" aria-label="Picture for ${esc(i.name || 'Picture')}"></label>${i.url ? '<button type="button" class="lbtn" data-nopic>Remove</button>' : ''}</div>`).join('') : '';
+    };
+    const picOf = el => { const r = el.closest('[data-pic]'); return [T.items.find(q => q.id === r.dataset.pic), $('[role=status]', r)]; };
+    pics.addEventListener('change', async e => {
+      const f = e.target.files && e.target.files[0]; if (!f) return; const [it, msg] = picOf(e.target); if (!it) return;
+      if (!/^image\//.test(f.type)) { msg.textContent = 'Choose a picture file.'; return; }
+      msg.textContent = 'Uploading';
+      try { const r = await upload(f); it.url = r.url; it.srcName = r.name; changed(); picForm(); } catch (e2) { msg.textContent = e2.message; }
+    });
+    pics.addEventListener('click', e => { if (!e.target.closest('[data-nopic]')) return; const [it] = picOf(e.target); it.url = ''; it.srcName = ''; changed(); picForm(); });
+    picForm();
     liveForm();
     const iv = setInterval(() => { if (!d.open || !box.isConnected) clearInterval(iv); else tick(); }, 250);
     const bgRow = $('#fBgRow', d);

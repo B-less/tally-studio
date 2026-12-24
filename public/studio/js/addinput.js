@@ -4,6 +4,7 @@ import { $, esc, clamp, toast, upload } from './util.js';
 import { drawDesign, boxOf, fromTemplate } from './design.js';
 import { GALLERY, GALLERY_CATS } from './gallery.js';
 import { openCanvas } from './canvas.js';
+import { R } from './render.js';
 import { SETS } from './sets.js';
 import { openLink, isStream } from './weblink.js';
 
@@ -61,7 +62,7 @@ export function openAdd(d, H, editInput) {
       const vx = clamp((x0 + x1 - w) / 2, 0, 1280 - w), vy = clamp((y0 + y1 - h) / 2, 0, 720 - h);
       x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#4b555d'; x.fillRect(0, 0, W, H); x.fillStyle = '#535e67';
       for (let yy = 0; yy < H; yy += 18) for (let xx = (yy / 18) % 2 ? 18 : 0; xx < W; xx += 36) x.fillRect(xx, yy, 18, 18);
-      x.setTransform(k, 0, 0, k, -vx * k, -vy * k); drawDesign(x, T, 1280, 720, t);
+      x.setTransform(k, 0, 0, k, -vx * k, -vy * k); R.ui = true; try { drawDesign(x, T, 1280, 720, t); } finally { R.ui = false; }
     }
   };
   const head = t => `<div class="adhead"><h3>${esc(NAMES[t])}</h3><p>${esc(ABOUT[t][0])}</p></div>`;

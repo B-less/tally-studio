@@ -3,7 +3,7 @@
 import { S, TYPES, LAYOUTS, MAX_LAYERS, sceneRects, getInput, inputNum, videoEl, newInput, tally } from './state.js';
 import { $, esc, clamp, changed, upload, fmtTime } from './util.js';
 import { R, drawSource, drawOverlay, pipRect } from './render.js';
-import { newItem, fromTemplate, boxOf, colorOf, itemText, FONTS, FIELDS, AUTO, ITEM_TYPES, cdOf, cdRun, cdReset, cdSet, parseTime, tickerRun, tickerOn } from './design.js';
+import { newItem, newPlace, PLACES, fromTemplate, boxOf, colorOf, itemText, FONTS, FIELDS, AUTO, ITEM_TYPES, cdOf, cdRun, cdReset, cdSet, parseTime, tickerRun, tickerOn } from './design.js';
 import { ovlAssign } from './switcher.js';
 import { delayFrame } from './delay.js';
 
@@ -301,9 +301,19 @@ function cropTo(x, y) {
   o.set({ x: b0.x + (key === 'l' ? cut : 0), y: b0.y + (key === 't' ? cut : 0), w: b0.w - (h.hx ? cut : 0), h: b0.h - (h.hy ? cut : 0) });
 }
 function up() { if (drag && drag.on && drag.kind !== 'band') { lastTag = ''; changed(); } drag = null; guides = []; sync(); }
+// kept apart from the properties, which are drawn again on every selection
+const picker = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true });
+async function fillPicture(file, set) {
+  const at0 = tid;
+  if (!/^image\//.test(file.type)) { say('Choose a picture file.'); return; }
+  say(`Uploading ${file.name}`);
+  try { const r = await upload(file); lib.push({ url: r.url, name: r.name, kind: 'image' }); if (tid === at0) begin(); set({ url: r.url, name: r.name }); say(`Added ${r.name}`); structural(); } catch (e) { say(e.message); }
+}
 function dbl(e) {
   const o = hit(...at(e)); if (!o) return;
   if (o.input && canEdit(getInput(o.input))) { open(o.input); return; }
+  const it = kindOf() === 'title' && target().title.items.find(q => q.id === o.id);
+  if (it && it.type === 'image') { picker.onchange = () => { const file = picker.files[0]; picker.value = ''; if (file) fillPicture(file, x => { it.url = x.url; it.srcName = x.name; }); }; picker.click(); return; }
   const f = $('.cvprops [data-main]', d); if (f) { f.focus(); if (f.select) f.select(); }
 }
 
@@ -425,7 +435,7 @@ function props() {
     if (f.type === 'btn') { el.addEventListener('click', () => f.set()); if (f.text) propSync.push({ el, f }); return; }
     const apply = v => { if (!f.noUndo) begin(tag(f)); f.set(v); if (f.rebuild) { const lb = f.label; structural(); const again = [...box.querySelectorAll('[data-n]')].find(x => x.closest('label,.cvf') && x.closest('label,.cvf').textContent.trim().startsWith(lb)); if (again) again.focus(); } else { changed(); listSig = ''; } };
     if (f.type === 'seg') el.addEventListener('click', () => { apply(el.dataset.v); sync(); });
-    else if (f.type === 'image') el.addEventListener('change', () => { const m = lib.find(q => q.url === el.value); if (m) apply(m); });
+    else if (f.type === 'image') el.addEventListener('change', () => { const m = el.value ? lib.find(q => q.url === el.value) : { url: '', name: '' }; if (m) apply(m); });
     else el.addEventListener(['select', 'check'].includes(f.type) ? 'change' : 'input', () => {
       let v = f.type === 'check' ? el.checked : el.value;
       if (f.type === 'number' || f.type === 'range') { if (el.value === '' || !isFinite(+el.value)) return; v = +el.value; if (f.min != null && v < f.min) return; if (f.max != null) v = Math.min(f.max, v); }
@@ -434,10 +444,7 @@ function props() {
     propSync.push({ el, f });
   });
   box.querySelectorAll('[data-up]').forEach(el => el.addEventListener('change', async () => {
-    const file = el.files[0], f = all[+el.dataset.up], at0 = tid; if (!file) return;
-    if (!/^image\//.test(file.type)) { say('Choose a picture file.'); return; }
-    say(`Uploading ${file.name}`);
-    try { const r = await upload(file); lib.push({ url: r.url, name: r.name, kind: 'image' }); if (tid === at0) begin(); f.set({ url: r.url, name: r.name }); say(`Added ${r.name}`); structural(); } catch (e) { say(e.message); }
+    if (el.files[0]) fillPicture(el.files[0], all[+el.dataset.up].set);
   }));
   sync();
 }
@@ -482,14 +489,15 @@ function build() {
   d.innerHTML = `<header class="cvtop"><b class="cvt">Canvas</b><button type="button" class="lbtn" id="cvBack" title="Back to what you were editing before">Back</button><select id="cvTarget" aria-label="What to edit"></select><span class="cvair hidden" role="status">On air: changes show at once</span>
     <span class="cvsp"></span><button type="button" class="lbtn" id="cvUndo" title="Undo (Ctrl+Z)">Undo</button><button type="button" class="lbtn" id="cvRedo" title="Redo (Ctrl+Y)">Redo</button>
     <label class="lchk"><input type="checkbox" id="cvSnap" checked> Snap</label><label class="lchk"><input type="checkbox" id="cvSafe"> Safe area</label><button type="button" class="k green" id="cvDone">Done</button></header>
-  <aside class="cvleft"><div class="cvadd"><p class="sectitle">Add</p><div class="cvgrid">${[['text', 'Text'], ['rect', 'Box'], ['ellipse', 'Circle'], ['image', 'Image'], ['clock', 'Clock'], ['timer', 'Timer'], ['ticker', 'Ticker']].map(([a, l]) => `<button type="button" class="lbtn" data-add="${a}">${l}</button>`).join('')}</div></div>
+  <aside class="cvleft"><div class="cvadd"><p class="sectitle">Add</p><div class="cvgrid">${[['text', 'Text'], ['rect', 'Box'], ['ellipse', 'Circle'], ['image', 'Image'], ['clock', 'Clock'], ['timer', 'Timer'], ['ticker', 'Ticker']].map(([a, l]) => `<button type="button" class="lbtn" data-add="${a}">${l}</button>`).join('')}</div>
+    <p class="sectitle" title="Reserved places for pictures. Empty ones are not shown on air.">Picture placeholders</p><div class="cvgrid">${Object.entries(PLACES).map(([a, [l]]) => `<button type="button" class="lbtn" data-place="${a}">${l}</button>`).join('')}</div></div>
     <div class="cvaddl hidden"><p class="sectitle">Add</p><select id="cvLayer" aria-label="Add an input as a layer"></select></div>
     <p class="sectitle">On the canvas</p><div class="cvlist"></div></aside>
   <main class="cvmain"><div class="cvtools" role="toolbar" aria-label="Arrange">${[['l', 'Left'], ['c', 'Centre'], ['r', 'Right'], ['t', 'Top'], ['m', 'Middle'], ['b', 'Bottom']].map(([a, l]) => `<button type="button" class="lbtn" data-al="${a}" title="Line up: ${l.toLowerCase()}">${l}</button>`).join('')}<i class="msep"></i><button type="button" class="lbtn" id="cvFwd" title="Bring forward ( ] )">Forward</button><button type="button" class="lbtn" id="cvBwd" title="Send backward ( [ )">Backward</button><i class="msep"></i><button type="button" class="lbtn" id="cvDup" title="Duplicate (Ctrl+D)">Duplicate</button><button type="button" class="lbtn danger" id="cvDel" title="Delete (Del)">Delete</button></div>
     <div class="cvstage"><canvas tabindex="0" aria-label="Picture. Use the list to select things and the arrow keys to move them."></canvas></div>
-    <p class="cvhelp"><span class="cvsay" role="status"></span><span>Arrow keys nudge, Shift for 10. Shift-click selects more. Hold Ctrl to turn off snapping. Double-click to edit text or open an input.</span></p></main>
+    <p class="cvhelp"><span class="cvsay" role="status"></span><span>Arrow keys nudge, Shift for 10. Shift-click selects more. Hold Ctrl to turn off snapping. Double-click to edit text, choose a picture or open an input.</span></p></main>
   <aside class="cvprops" aria-label="Properties"></aside>`;
-  document.body.append(d);
+  d.append(picker); document.body.append(d);
   cv = $('.cvstage canvas', d); ctx = cv.getContext('2d', { alpha: false });
   cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('dblclick', dbl);
   d.addEventListener('keydown', key); d.addEventListener('cancel', e => e.preventDefault());
@@ -501,6 +509,18 @@ function build() {
   $('#cvSnap', d).addEventListener('change', e => { snap = e.target.checked; }); $('#cvSafe', d).addEventListener('change', e => { safe = e.target.checked; });
   d.querySelectorAll('[data-al]').forEach(b => b.addEventListener('click', () => align(b.dataset.al)));
   d.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => { const a = b.dataset.add; a === 'clock' ? add('text', { name: 'Clock', bind: 'clock', font: 'mono', weight: 400, align: 'center', mode: 'line' }) : a === 'timer' ? add('text', { ...newTimer(), bind: 'timer', font: 'mono', weight: 400, size: 110, h: 130, align: 'center', mode: 'line' }) : a === 'image' ? add('image', { w: 400, h: 225, y: 247 }) : a === 'ticker' ? add('ticker', { name: freeName('Ticker'), text: 'Type your ticker text here' }) : add(a); if (a === 'text' || a === 'ticker') { const f = $('.cvprops [data-main]', d); if (f) { f.focus(); f.select(); } } }));
+  d.querySelectorAll('[data-place]').forEach(b => b.addEventListener('click', () => {
+    const ph = b.dataset.place, name = freeName(PLACES[ph][0]); add('image', { ...newPlace(ph), name });
+    if (ph === 'back') { const i = target(), it = i.title.items.pop(); i.title.items.unshift(it); structural(); } // behind everything
+    say(`Added ${name}. Double-click it or drop a picture on it to fill it. It stays off air while it is empty.`);
+  }));
+  // a picture file dropped on a picture or placeholder fills it
+  cv.addEventListener('dragover', e => { if (kindOf() === 'title' && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  cv.addEventListener('drop', e => {
+    e.preventDefault(); const f = e.dataTransfer.files[0], o = hit(...at(e)), it = o && kindOf() === 'title' && target().title.items.find(q => q.id === o.id);
+    if (!f) return; if (!it || it.type !== 'image') { say('Drop the picture on a picture or a placeholder.'); return; }
+    sel = new Set([it.id]); structural(); fillPicture(f, x => { it.url = x.url; it.srcName = x.name; });
+  });
   $('#cvLayer', d).addEventListener('change', e => { const id = e.target.value, i = target(); e.target.value = ''; if (!id) return; if (i.layers.length >= MAX_LAYERS) { say(`A scene can have up to ${MAX_LAYERS} layers.`); return; } begin(); i.layers.push(id); i.rects.push([.3, .3, .4, .4, 1]); sel = new Set(['L' + (i.layers.length - 1)]); structural(); });
   $('#cvTarget', d).addEventListener('change', async e => {
     const v = e.target.value; if (v[0] !== '+') { open(v); return; }

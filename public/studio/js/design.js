@@ -1,7 +1,7 @@
 // Free-form title designs: text, shapes, images and tickers placed anywhere on a 1280 x 720 page.
 // Text can be linked to a title field (name, score, timer...), so the controller and the HTTP API still update it.
 import { cdLeft, R } from './render.js';
-import { mk, pad, uid } from './util.js';
+import { clamp, mk, pad, uid } from './util.js';
 
 export const DW = 1280, DH = 720;
 export const FONTS = {
@@ -18,6 +18,20 @@ export const FIELDS = { name: 'Name', title: 'Title', headline: 'Headline', sub:
   teamA: 'Team A', teamB: 'Team B', scoreA: 'Score A', scoreB: 'Score B', period: 'Period', cdLabel: 'Timer label' };
 export const AUTO = { timer: 'Countdown timer', periodtimer: 'Period, or timer while it runs', clock: 'Time of day', date: 'Date' };
 export const ITEM_TYPES = { text: 'Text', rect: 'Box', ellipse: 'Circle', image: 'Image', ticker: 'Ticker' };
+
+// Reserved places for pictures. They show a labelled frame while working and nothing on air until a picture is chosen.
+export const PLACES = {
+  logo: ['Logo', { x: 1080, y: 40, w: 160, h: 90 }],
+  thumb: ['Thumbnail', { x: 400, y: 225, w: 480, h: 270, fitMode: 'cover', r: 10 }],
+  photo: ['Photo', { x: 540, y: 240, w: 200, h: 200, fitMode: 'cover', r: 100 }],
+  sponsor: ['Sponsor', { x: 520, y: 600, w: 240, h: 80 }],
+  qr: ['QR code', { x: 1040, y: 480, w: 180, h: 180 }],
+  banner: ['Banner', { x: 160, y: 580, w: 960, h: 110, fitMode: 'cover' }],
+  product: ['Product', { x: 860, y: 180, w: 320, h: 320 }],
+  back: ['Background', { x: 0, y: 0, w: DW, h: 720, fitMode: 'cover' }]
+};
+export const newPlace = (ph, p = {}) => newItem('image', { name: PLACES[ph][0], ph, ...PLACES[ph][1], ...p });
+export const pictures = T => (T.template === 'canvas' ? T.items.filter(i => i.type === 'image') : []);
 
 export function newItem(type, p = {}) {
   const base = { id: uid(), type, name: '', x: 440, y: 280, w: 400, h: 160, rot: 0, o: 1, hide: false, lock: false, showIf: '' };
@@ -155,14 +169,41 @@ function drawTicker(ctx, it, T, t) {
   for (let x = it.x + 20 - off; x < it.x + it.w; x += tw) ctx.fillText(txt, x, it.y + it.h / 2 + 1);
   ctx.letterSpacing = '0px';
 }
+function drawPlace(ctx, it) {
+  const { x, y, w, h } = it, cx = x + w / 2, label = it.url ? 'Loading' : it.name || 'Picture', m = Math.min(w, h);
+  ctx.save();
+  shapePath(ctx, { type: 'rect', r: it.r }, it); ctx.fillStyle = 'rgba(38,48,57,.88)'; ctx.fill(); ctx.clip();
+  ctx.strokeStyle = '#8fa1b0'; ctx.lineWidth = 4; ctx.setLineDash([12, 8]); shapePath(ctx, { type: 'rect', r: it.r }, it); ctx.stroke(); ctx.setLineDash([]);
+  // icon and name, stacked, or side by side in a wide frame
+  let fs = clamp(m * .17, 13, 34); ctx.font = `600 ${fs}px ${FONTS.cond[1]}`;
+  const wide = w > h * 3, room = wide ? w - h * .9 : w * (it.r > m * .4 ? .72 : .88), tw = ctx.measureText(label).width;
+  if (tw > room) { fs *= room / tw; ctx.font = `600 ${fs}px ${FONTS.cond[1]}`; }
+  const s = Math.min(m * (wide ? .5 : .36), 110), lw = Math.min(tw, room), gap = s * .22;
+  if (it.ph === 'back') { // named in its corner, clear of what is in front of it
+    ctx.font = `600 24px ${FONTS.cond[1]}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = '#e6ebef'; ctx.fillText(label, x + 24, y + 22); ctx.restore(); return;
+  }
+  const ix = wide ? cx - (s + gap + lw) / 2 : cx - s / 2, iy = wide ? y + h / 2 - s / 2 : y + h / 2 - (s + gap + fs) / 2;
+  ctx.fillStyle = '#e6ebef'; ctx.textBaseline = 'middle'; ctx.textAlign = wide ? 'left' : 'center';
+  ctx.fillText(label, wide ? ix + s + gap : cx, wide ? y + h / 2 + 1 : iy + s + gap + fs / 2);
+  ctx.translate(ix, iy); ctx.scale(s / 24, s / 24); ctx.lineWidth = 1.8; ctx.lineJoin = ctx.lineCap = 'round'; ctx.strokeStyle = '#ffb454';
+  ctx.stroke(ICONS[it.ph] || ICONS.back);
+  ctx.restore();
+}
+const ICONS = Object.fromEntries(Object.entries({
+  logo: 'M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1L3.200 9.400l6.1-.8z',
+  thumb: 'M3 5h18v14H3zM10 9l5 3-5 3z',
+  photo: 'M12 4a4 4 0 1 0 .01 0M4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
+  sponsor: 'M4 4h9l7 8-8 8-8-8zM8 8h.01',
+  qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2M20 14v2h-2M14 20h2M18 20h2',
+  banner: 'M2 7h20v10H2zM6 12h12',
+  product: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9',
+  back: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M16 9h.01'
+}).map(([k, v]) => [k, new Path2D(v)]));
 function drawImageItem(ctx, it) {
   const im = it.url && image(it.url);
   if (!im) {
     if (!R.ui) return;
-    ctx.fillStyle = 'rgba(80,95,108,.35)'; ctx.fillRect(it.x, it.y, it.w, it.h);
-    ctx.fillStyle = '#c3ccd4'; ctx.font = `600 24px ${FONTS.cond[1]}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(it.url ? 'Loading image' : 'Choose an image', it.x + it.w / 2, it.y + it.h / 2);
-    return;
+    drawPlace(ctx, it); return;
   }
   const r = im.naturalWidth / im.naturalHeight, q = it.w / it.h;
   let dw = it.w, dh = it.h;

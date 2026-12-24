@@ -68,6 +68,10 @@ In **Add Input > Video file** or **Audio file**, paste the address of the file (
 
 **Add Input > Web browser** (desktop app only) shows any web page live, with its sound in the mixer: scores, maps, chat, donation alerts or web videos. In its settings, **Click and type in the page** opens the page in its own window so you can sign in, press play or scroll; closing that window leaves the page running. Sign-ins are remembered, separately from the rest of the app. Pages can't use the camera or microphone or download files. To see through a page's plain background, use **Chroma key**.
 
+## Picture placeholders
+
+Titles can have reserved places for a logo, thumbnail, photo, sponsor, QR code, banner, product or background. Add them on the canvas under **Picture placeholders**, or start from **Add Input > Title > With pictures**. Fill one by double-clicking it, dropping a picture on it, or from the title's settings. An empty placeholder is a labelled frame in the studio and is never shown on air.
+
 ## Input settings
 
 Click the cog on a tile. The input's picture stays in view on the right, with playback controls and a sound meter, while you work through the tabs: source, picture, colour correction, chroma key, audio, PTZ and automation, whichever apply. An orange dot marks a tab that is in use. The bar at the top turns green, with a warning, while the input is on air, because changes show straight away. Every slider has a box for an exact value; double-click a slider to reset it. **FX** in the audio mixer opens the Audio tab.

@@ -1,5 +1,5 @@
 // Ready-made title designs for the Add input window. All are Tally's own; each one opens as editable pieces on the canvas.
-import { newItem } from './design.js';
+import { newItem, newPlace } from './design.js';
 
 const tx = (name, p) => newItem('text', { name, mode: 'line', ...p });
 const bx = (name, p) => newItem('rect', { name, ...p });
@@ -7,7 +7,7 @@ const el = (name, p) => newItem('ellipse', { name, ...p });
 const free = (items, props = {}) => ({ template: 'canvas', items, ...props });
 const SUB = { font: 'sans', weight: 500, color: '#d2d6da' };
 
-export const GALLERY_CATS = { lower: 'Lower thirds', ticker: 'Tickers', score: 'Scoreboards', timer: 'Timers', card: 'Full screen', social: 'Social', blank: 'Blank' };
+export const GALLERY_CATS = { lower: 'Lower thirds', ticker: 'Tickers', score: 'Scoreboards', timer: 'Timers', card: 'Full screen', pics: 'With pictures', social: 'Social', blank: 'Blank' };
 export const GALLERY = [
   { id: 'lt-bar', cat: 'lower', name: 'Accent bar', make: () => ({ template: 'lower' }) },
   { id: 'lt-under', cat: 'lower', name: 'Underline', make: () => {
@@ -60,6 +60,29 @@ export const GALLERY = [
   { id: 'cd-title', cat: 'card', name: 'Opening title', make: () => free([bx('Background', { x: 0, y: 0, w: 1280, h: 720, fill: '#121a22' }), el('Large circle', { x: 760, y: -160, w: 760, h: 760, fill: '$accent', o: .9 }), el('Small circle', { x: 700, y: 470, w: 180, h: 180, fill: '#f3f5f6', o: .12 }), tx('Headline', { bind: 'headline', x: 80, y: 250, w: 900, h: 140, size: 120, weight: 700, mode: 'shrink' }), tx('Subtext', { bind: 'sub', x: 84, y: 400, w: 800, h: 60, size: 38, ...SUB })], { accent: '#0f7c8c' }) },
   { id: 'cd-quote', cat: 'card', name: 'Quote', make: () => free([bx('Background', { x: 0, y: 0, w: 1280, h: 720, fill: '#f1efe9' }), bx('Accent bar', { x: 110, y: 170, w: 10, h: 300, fill: '$accent' }), tx('Quote', { bind: 'headline', mode: 'wrap', x: 160, y: 160, w: 960, h: 320, size: 64, font: 'serif', weight: 500, color: '#1b2024', lh: 1.2 }), tx('Who said it', { bind: 'sub', x: 160, y: 510, w: 900, h: 50, size: 32, ...SUB, color: '#4b555d' })], { accent: '#c4552d', headline: 'Type the words here. Long lines wrap by themselves.', sub: 'Name, role' }) },
   { id: 'cd-break', cat: 'card', name: 'Back soon', make: () => free([bx('Background', { x: 0, y: 0, w: 1280, h: 720, fill: '$accent' }), bx('Frame', { x: 60, y: 60, w: 1160, h: 600, fill: '', stroke: '#ffffff', sw: 5 }), tx('Headline', { bind: 'headline', x: 100, y: 250, w: 1080, h: 140, size: 120, weight: 700, align: 'center', mode: 'shrink' }), tx('Subtext', { bind: 'sub', x: 100, y: 400, w: 1080, h: 60, size: 38, align: 'center', ...SUB, color: '#ffffff' })], { accent: '#1f5f43', headline: 'Back soon', sub: 'We will continue in a few minutes' }) },
+
+  // with places for pictures; an empty one shows nothing on air
+  { id: 'pc-logo', cat: 'pics', name: 'Corner logo', edit: true, make: () => free([newPlace('logo')]) },
+  { id: 'pc-lt-logo', cat: 'pics', name: 'Name with logo', make: () => free([
+    bx('Panel', { x: 60, y: 548, w: 700, h: 112, r: 6, fill: '#0e1012', o: .9 }), bx('Logo panel', { x: 60, y: 548, w: 150, h: 112, r: 6, fill: '#f7f8f9' }), bx('Accent bar', { x: 210, y: 548, w: 6, h: 112, fill: '$accent' }), newPlace('logo', { x: 72, y: 558, w: 126, h: 92 }),
+    tx('Name', { bind: 'name', x: 236, y: 556, w: 506, h: 56, size: 46, weight: 700, mode: 'shrink' }), tx('Title', { bind: 'title', x: 236, y: 612, w: 506, h: 38, size: 26, mode: 'shrink', ...SUB })], { accent: '#2f7df6' }) },
+  { id: 'pc-lt-photo', cat: 'pics', name: 'Name with photo', make: () => free([
+    bx('Panel', { x: 130, y: 560, w: 640, h: 96, r: 48, fill: '#0e1012', o: .9 }), el('Ring', { x: 60, y: 534, w: 148, h: 148, fill: '$accent' }), newPlace('photo', { x: 67, y: 541, w: 134, h: 134, r: 67 }),
+    tx('Name', { bind: 'name', x: 228, y: 564, w: 506, h: 50, size: 42, weight: 700, mode: 'shrink' }), tx('Title', { bind: 'title', x: 228, y: 612, w: 506, h: 36, size: 25, mode: 'shrink', ...SUB })], { accent: '#2cc9c0' }) },
+  { id: 'pc-next', cat: 'pics', name: 'Up next', make: () => free([
+    bx('Panel', { x: 60, y: 450, w: 720, h: 210, r: 10, fill: '#0e1012', o: .9 }), newPlace('thumb', { x: 76, y: 466, w: 316, h: 178 }),
+    tx('Label', { text: 'Up next', x: 416, y: 470, w: 340, h: 36, size: 26, weight: 700, color: '$accent' }), tx('Headline', { bind: 'headline', mode: 'wrap', valign: 'top', x: 416, y: 510, w: 344, h: 92, size: 38, weight: 700, lh: 1.1 }), tx('Supporting line', { bind: 'sub', x: 416, y: 606, w: 344, h: 36, size: 22, mode: 'shrink', ...SUB })], { accent: '#ffb02e' }) },
+  { id: 'pc-sponsors', cat: 'pics', name: 'Sponsor strip', make: () => free([
+    bx('Strip', { x: 0, y: 596, w: 1280, h: 124, fill: '#f7f8f9' }), bx('Accent line', { x: 0, y: 590, w: 1280, h: 6, fill: '$accent' }), tx('Label', { text: 'Thanks to our sponsors', mode: 'wrap', x: 40, y: 608, w: 200, h: 100, size: 28, weight: 700, color: '#10161b' }),
+    ...[1, 2, 3, 4].map(n => newPlace('sponsor', { name: 'Sponsor ' + n, x: 20 + n * 246, y: 612, w: 220, h: 92 }))], { accent: '#e3281f' }) },
+  { id: 'pc-qr', cat: 'pics', name: 'Scan the code', make: () => free([
+    bx('Panel', { x: 930, y: 350, w: 290, h: 320, r: 12, fill: '#ffffff' }), newPlace('qr', { x: 965, y: 370, w: 220, h: 220 }), tx('Label', { text: 'Scan to visit', x: 945, y: 600, w: 260, h: 52, size: 34, weight: 700, align: 'center', mode: 'shrink', color: '#10161b' })]) },
+  { id: 'pc-guest', cat: 'pics', name: 'Guest card', make: () => free([
+    bx('Background', { x: 0, y: 0, w: 1280, h: 720, fill: '#121a22' }), newPlace('back', { name: 'Background picture', o: .35 }), bx('Accent bar', { x: 0, y: 690, w: 1280, h: 30, fill: '$accent' }), newPlace('photo', { x: 100, y: 130, w: 420, h: 460, r: 14 }), newPlace('logo', { x: 1070, y: 44 }),
+    tx('Label', { text: 'Tonight', x: 580, y: 210, w: 600, h: 50, size: 36, weight: 700, color: '$accent' }), tx('Name', { bind: 'name', x: 580, y: 266, w: 620, h: 110, size: 92, weight: 700, mode: 'shrink' }), tx('Title', { bind: 'title', x: 580, y: 386, w: 620, h: 56, size: 36, mode: 'shrink', ...SUB })], { accent: '#ffb02e' }) },
+  { id: 'pc-score', cat: 'pics', name: 'Score with team logos', make: () => free([
+    ...[['A', 220, 220, 330], ['B', 750, 964, 758]].flatMap(([q, px, lx, tx0]) => [bx(`Team ${q} box`, { x: px, y: 606, w: 310, h: 76, fill: '$color' + q }), bx(`Logo ${q} panel`, { x: lx, y: 606, w: 96, h: 76, fill: '#f7f8f9' }), newPlace('logo', { name: `Logo ${q}`, x: lx + 6, y: 611, w: 84, h: 66 }), tx('Team ' + q, { bind: 'team' + q, x: tx0, y: 606, w: 196, h: 76, size: 42, weight: 700, mode: 'shrink', align: 'center' })]),
+    bx('Score panel', { x: 530, y: 596, w: 220, h: 96, fill: '#0c0e10' }), tx('Score A', { bind: 'scoreA', x: 534, y: 600, w: 96, h: 60, size: 52, font: 'mono', weight: 400, align: 'center' }), tx('Dash', { text: '–', x: 625, y: 598, w: 30, h: 60, size: 36, align: 'center', color: '#8a939b' }), tx('Score B', { bind: 'scoreB', x: 650, y: 600, w: 96, h: 60, size: 52, font: 'mono', weight: 400, align: 'center' }), tx('Period / timer', { bind: 'periodtimer', x: 540, y: 658, w: 200, h: 30, size: 22, align: 'center', color: '#ffd06a' })]) },
 
   { id: 'so-handle', cat: 'social', name: 'Follow us', make: () => {
     const h = tx('Handle', { bind: 'name', x: 126, y: 600, w: 560, h: 54, size: 34, font: 'sans', weight: 600 });
