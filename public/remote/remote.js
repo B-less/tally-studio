@@ -62,11 +62,15 @@ $('#auto').addEventListener('click', () => cmd('Auto'));
 $('#nBkgd').addEventListener('click', () => cmd('NextBkgd'));
 $('#nKey').addEventListener('click', () => cmd('NextKey'));
 $('#ftb').addEventListener('click', () => cmd('FTB'));
-let tbarActive = false;
+let tbarActive = false, tbarDone = false; // done: the transition is finished, but the finger is still on the bar
 const tb = $('#tbar');
-tb.addEventListener('pointerdown', () => { tbarActive = true; });
-tb.addEventListener('input', () => throttled('tbar', 'TBar', { Value: tb.value }, 40));
-const tbEnd = () => { tbarActive = false; };
+tb.addEventListener('pointerdown', () => { tbarActive = true; tbarDone = false; });
+tb.addEventListener('input', () => {
+  if (tbarDone) { tb.value = 0; return; }
+  throttled('tbar', 'TBar', { Value: tb.value, Spring: 1 }, 40);
+  if (tb.value >= 0.995) { tbarDone = tbarActive; tb.value = 0; }
+});
+const tbEnd = () => { tbarActive = false; tbarDone = false; };
 tb.addEventListener('pointerup', tbEnd); tb.addEventListener('change', tbEnd);
 for (let i = 0; i < 4; i++) {
   const b = document.createElement('button'); b.className = 'k'; b.dataset.q = i;
@@ -219,7 +223,7 @@ function render() {
   $$('#quick .k').forEach((b, i) => { const q = st.quick[i]; b.innerHTML = `T${i + 1} ${esc(STYLES[q.style])}<br><small style="font:400 11px var(--mono)">${(+q.rate).toFixed(2)} s</small>`; });
   $$('#styles .k').forEach(b => lit(b, 'amber', b.dataset.style === st.style));
   lit($('#nBkgd'), 'white', st.next.bkgd); lit($('#nKey'), 'white', st.next.key); lit($('#ftb'), 'red', st.ftb);
-  if (!tbarActive) tb.value = st.trans ? Math.abs(st.tbarBase - st.p) : st.tbarBase;
+  if (!tbarActive) tb.value = st.trans ? st.p : 0;
   $$('#ovls .k').forEach((b, i) => {
     const o = st.ovl[i], inp = byN(o.input);
     b.innerHTML = `Ovl ${i + 1}<br><small style="font:500 11px var(--sans);text-transform:none;letter-spacing:0">${esc(inp ? inp.name : 'empty')}</small>`;

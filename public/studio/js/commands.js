@@ -65,7 +65,7 @@ export const FUNCTIONS = {
   setstyle: a => { const s = String(a.value || '').toLowerCase(); if (STYLES[s]) S.style = s; },
   setwipe: a => { const s = String(a.value || '').toLowerCase(); if (WIPES[s]) S.wipe = s; },
   setrate: a => { S.rate = clamp(num(a.value, 1), 0.05, 10); },
-  tbar: a => sw.tbarTo(num(a.value, 0) > 1 ? num(a.value) / 255 : num(a.value, 0)),
+  tbar: a => sw.tbarTo(num(a.value, 0) > 1 ? num(a.value) / 255 : num(a.value, 0), num(a.spring) === 1),
   nextbkgd: () => sw.toggleNext('bkgd'),
   nextkey: () => sw.toggleNext('key'),
   ftb: () => sw.toggleFtb(),

@@ -49,11 +49,13 @@ export function buildControls(host, h) {
   $('#nextBkgd', host).addEventListener('click', () => sw.toggleNext('bkgd'));
   $('#nextKey', host).addEventListener('click', () => sw.toggleNext('key'));
 
-  // T-bar: drag from either end, it snaps to the end it finishes at
+  // T-bar: it goes back to its start when the transition is done
+  let down = false;
   const tb = P.tbar = $('#tbar');
   tb.addEventListener('input', () => sw.tbarInput(tb.value / 1000));
-  tb.addEventListener('change', () => { if (!S.trans) tb.value = S.tbarBase * 1000; });
-  sw.bindTbar({ set: v => { tb.value = Math.round(v * 1000); }, get: () => tb.value / 1000 });
+  tb.addEventListener('pointerdown', () => { down = true; });
+  for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { if (down) { down = false; setTimeout(sw.tbarRelease); } });
+  sw.bindTbar({ set: v => { tb.value = Math.round(v * 1000); }, held: () => down });
 
   P.ovl = S.ovl.map((_, i) => {
     const row = document.createElement('div'); row.className = 'orow';
@@ -92,7 +94,7 @@ export function refreshControls() {
   $$('#styles .k', host).forEach(b => lit(b, 'amber', b.dataset.style === S.style));
   if (document.activeElement !== P.style && P.style.value !== S.style) P.style.value = S.style;
   if (document.activeElement !== P.rate) P.rate.value = S.rate.toFixed(2);
-  if (!S.trans && document.activeElement !== P.tbar) P.tbar.value = S.tbarBase * 1000;
+  if (!S.trans && document.activeElement !== P.tbar) P.tbar.value = 0;
   lit($('#nextBkgd', host), 'white', S.next.bkgd);
   lit($('#nextKey', host), 'white', S.next.key);
   S.ovl.forEach((o, i) => {
@@ -128,7 +130,7 @@ export function frameControls(bufSec) {
   if (!P.host) return;
   // keep the bar in step with transitions started elsewhere (Auto, the remote, the Tally Switcher)
   if (S.trans && !S.trans.manual) {
-    const v = Math.round(Math.abs(S.tbarBase - S.p) * 1000);
+    const v = Math.round(S.p * 1000);
     if (+P.tbar.value !== v) P.tbar.value = v;
   }
   const rb = $('#repBuf', P.host);

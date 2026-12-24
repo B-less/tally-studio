@@ -25,7 +25,7 @@ function stepTweens(now) {
 }
 
 /* ---------- T-bar hook (set by the panel) ---------- */
-let tbarUI = { set() { }, get() { return S.tbarBase; } };
+let tbarUI = { set() { }, held: () => false };
 export function bindTbar(api) { tbarUI = api; }
 
 /* ---------- core switching ---------- */
@@ -45,12 +45,9 @@ function finishTransition() {
   S.trans = null; S.p = 0;
   if (tr && tr.stinger) { const v = videoEl(getInput(tr.stinger)); if (v) v.pause(); }
   applyNext(true);
-  if (tr && tr.fromManual) snapTbar();
+  if (tr && tr.fromManual) panel = panelAt >= 0.5 ? 1 : 0;
+  barHeld = tbarUI.held(); tbarUI.set(0);
   changed();
-}
-function snapTbar() {
-  S.tbarBase = tbarUI.get() >= 0.5 ? 1 : 0;
-  tbarUI.set(S.tbarBase);
 }
 function startIncoming() {
   if (S.next.bkgd) onTake(S.pvw);
@@ -98,9 +95,16 @@ export function setProgram(id) {
   if (id === S.pgm) return;
   S.pgm = id; onTake(id); changed();
 }
+// The on-screen bar goes back to its start after every transition. Someone still holding it then moves nothing until they let go.
+let barHeld = false;
 export function tbarInput(v) {
+  if (barHeld) { tbarUI.set(0); return; }
+  manual(v);
+}
+export function tbarRelease() { barHeld = false; if (!S.trans) tbarUI.set(0); }
+// how far a hand-made transition is, 0 to 1
+function manual(p) {
   if (S.trans && !S.trans.manual) return;
-  const p = Math.abs(v - S.tbarBase);
   if (!S.trans) {
     if (p <= 0.001) return;
     startIncoming();
@@ -109,18 +113,18 @@ export function tbarInput(v) {
   }
   S.p = clamp(p, 0, 1);
   if (S.trans.stinger) { const sv = videoEl(getInput(S.trans.stinger)); if (sv && sv.duration) sv.currentTime = S.p * sv.duration; }
-  if (p >= 0.995) {
-    S.tbarBase = v >= 0.5 ? 1 : 0;
-    tbarUI.set(S.tbarBase);
-    const tr = S.trans;
-    S.trans = null; S.p = 0;
-    if (tr.stinger) { const sv = videoEl(getInput(tr.stinger)); if (sv) sv.pause(); }
-    applyNext(true); changed();
-  } else if (p <= 0.001) {
-    S.trans = null; S.p = 0; changed();
-  }
+  if (p >= 0.995) finishTransition();
+  else if (p <= 0.001) { S.trans = null; S.p = 0; changed(); }
 }
-export function tbarTo(v) { tbarInput(clamp(v, 0, 1)); tbarUI.set(clamp(v, 0, 1)); }
+// A T-bar on a real panel stays where it is left, so the next transition starts from that end. spring: one that goes back by itself (the phone).
+let panel = 0, panelAt = 0;
+export function tbarTo(v, spring) {
+  v = clamp(v, 0, 1);
+  const p = spring ? v : Math.abs(v - panel);
+  if (!spring) panelAt = v;
+  tbarUI.set(p); manual(p);
+  if (!spring && p >= 0.995) panel = v >= 0.5 ? 1 : 0;
+}
 export function toggleNext(which) {
   if (S.trans) return;
   const n = S.next;
