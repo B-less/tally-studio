@@ -99,8 +99,8 @@ export function refreshControls() {
     const inp = getInput(o.input);
     P.ovl[i].lcd.textContent = inp ? inp.name : 'Empty';
     lit(P.ovl[i].cutB, 'green', o.onAir && !o.moving);
-    const qb = $(`#ovq [data-o="${i}"]`); lit(qb, o.onAir || o.moving ? 'green' : 'amber', !!inp); qb.setAttribute('aria-pressed', !!o.onAir);
-    qb.title = `Overlay ${i + 1}: ${inp ? inp.name : 'empty'}. Click to turn it on or off (Shift: cut).`;
+    const qb = $(`#ovq [data-o="${i}"]`); lit(qb, 'green', !!inp && (o.onAir || o.moving)); qb.classList.toggle('has', !!inp && !o.onAir && !o.moving); qb.setAttribute('aria-pressed', !!o.onAir);
+    qb.title = !inp ? `Overlay ${i + 1}: empty. Click to show the preview input in it.` : `Overlay ${i + 1}: ${inp.name}, ${o.onAir ? 'on air. Click to turn it off' : 'off. Click to show it'} (Shift: cut). Right-click to empty it.`;
     lit(P.ovl[i].autoB, 'red', o.moving);
   });
   const onAir = S.ovl.filter(o => o.onAir).length, oc = $('#ovlCount');
@@ -132,7 +132,7 @@ export function frameControls(bufSec) {
     if (+P.tbar.value !== v) P.tbar.value = v;
   }
   const rb = $('#repBuf', P.host);
-  const txt = S.replay.clip ? `${(S.replay.pos / S.fps).toFixed(1)} / ${(S.replay.clip.len / S.fps).toFixed(1)} s` : `${bufSec.toFixed(1)} s`;
+  const txt = S.replay.clip ? `${S.replay.pos.toFixed(1)} / ${S.replay.clip.len.toFixed(1)} s` : `${bufSec.toFixed(1)} s`;
   if (rb.textContent !== txt) rb.textContent = txt;
 }
 export { esc };

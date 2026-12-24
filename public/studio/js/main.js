@@ -1,7 +1,7 @@
 // Tally Studio entry point: render loop, keyboard, startup.
 import { S, getInput, newInput, BANK } from './state.js';
 import { $, bus, changed, toast } from './util.js';
-import { setup, resize, renderProgram, renderPreview, showProgram, replayCapture, renderVertical, R } from './render.js';
+import { setup, resize, renderProgram, renderPreview, showProgram, renderVertical, R } from './render.js';
 import { step, ensureBusValid, cut, auto, quick, setPreview, setProgram, ovlToggle, toggleFtb, toggleNext, replayMark, replayPlay, replayLive } from './switcher.js';
 import { updateGains, updateLevels, ensureAudio, dropMinus } from './audio.js';
 import { activate, teardown, onGesture } from './media.js';
@@ -16,6 +16,7 @@ import { bindExec, checkTriggers, shortcutForKey, runShortcut, learnKey, enableM
 import { vertical } from './render.js';
 import { photosTick } from './photos.js';
 import { delayTick } from './delay.js';
+import { replayCapture } from './replay.js';
 import { drawMode } from './telestrator.js';
 
 /* ---------- inputs ---------- */

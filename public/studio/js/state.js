@@ -45,7 +45,7 @@ export const S = {
   ftb: { on: false, alpha: 0, moving: false }, ftbAudio: true,
   bank: 0, masterDb: 0, monitor: false, listen: 'M',
   buses: Object.fromEntries(['A', 'B', 'C', 'D', 'E', 'F', 'G'].map(b => [b, { db: 0, mute: false }])),
-  replay: { sec: 8, source: 'pgm', sources: ['pgm'], angle: 0, quad: false, state: 'rec', clip: null, pos: 0, speed: 1, autoTake: true, autoReturn: true, returnTo: null, lastMark: 5, markIn: null, events: [], queue: [], playing: null },
+  replay: { sec: 30, size: 0, sound: 'angle', slowSound: false, badge: true, source: 'pgm', sources: ['pgm'], angle: 0, quad: false, state: 'rec', clip: null, pos: 0, speed: 1, autoTake: true, autoReturn: true, returnTo: null, lastMark: 5, markIn: null, events: [], queue: [], playing: null, back: false, take: false, loading: false },
   rec: { state: 'off', msg: '', t0: 0, mode: 'server', video: 'pgm', audio: 'M',
     opts: { name: 'tally', mbps: 0, abit: 192, split: 0, wav: false, second: { on: false, video: 'vertical', audio: 'M', mbps: 0 } } },
   mc: { inputs: [], withRecord: false, state: 'off', t0: 0, msg: '' },

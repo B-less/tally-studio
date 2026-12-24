@@ -47,9 +47,10 @@ const DIRS = {
   media: path.join(DATA, 'media'),
   rec: path.join(DATA, 'recordings'),
   proj: path.join(DATA, 'projects'),
-  certs: path.join(DATA, 'certs')
+  certs: path.join(DATA, 'certs'),
+  replays: path.join(DATA, 'replays')
 };
-for (const k of ['media', 'rec', 'proj', 'certs']) fs.mkdirSync(DIRS[k], { recursive: true });
+for (const k of ['media', 'rec', 'proj', 'certs', 'replays']) fs.mkdirSync(DIRS[k], { recursive: true });
 
 function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
 const CFG_DEFAULTS = {
@@ -683,6 +684,37 @@ async function openWeb(text, range, signal) {
 }
 // other websites open in a browser on this computer must not be able to use these
 const ownPage = req => isLocal(req.socket.remoteAddress || '') && !/^(cross-site|same-site)$/.test(req.headers['sec-fetch-site'] || '');
+/* ---------- instant replay events: saved by the studio in its own format (see replay.js), and made into MP4 on request ---------- */
+async function replays(req, res, q, route) {
+  if (!ownPage(req) || !['PUT', 'POST'].includes(req.method)) return send(res, 403, 'Only the studio can change replays');
+  if (route === 'replay-save') {
+    const name = uniqueFile(DIRS.replays, `replay-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.trep`), file = path.join(DIRS.replays, name), part = path.join(DIRS.replays, `.${crypto.randomBytes(6).toString('hex')}.part`);
+    try { await require('stream/promises').pipeline(req, fs.createWriteStream(part)); await fsp.rename(part, file); return sendJson(res, { name }); }
+    catch (e) { await fsp.rm(part, { force: true }).catch(() => { }); if (!res.writableEnded) send(res, 500, e.code === 'ENOSPC' ? 'The disk is full' : 'The replay could not be written'); return; }
+  }
+  const name = cleanName(q.get('name'), ''), file = path.join(DIRS.replays, name);
+  if (!name.endsWith('.trep')) return send(res, 400, 'Not a replay');
+  if (route === 'replay-delete') { await fsp.rm(file, { force: true }); return sendJson(res, { ok: true }); }
+  if (route !== 'replay-video') return send(res, 404, 'Unknown');
+  if (!FF.ok) return send(res, 501, 'Saving a video needs FFmpeg, which was not found on this computer.');
+  let b, h; try { b = await fsp.readFile(file); h = JSON.parse(b.subarray(8, 8 + b.readUInt32LE(4)).toString('utf8')); } catch { return send(res, 404, 'The replay file is missing'); }
+  const a = Math.min(h.tracks.length - 1, Math.max(0, parseInt(q.get('angle')) || 0)); let o = 8 + b.readUInt32LE(4);
+  for (let i = 0; i < a; i++) for (const t of h.tracks[i]) o += t[2];
+  const items = h.tracks[a], end = h.tracks.slice(a).flat().reduce((x, t) => x + t[2], o), tmp = path.join(DIRS.replays, '.' + crypto.randomBytes(6).toString('hex'));
+  // the pictures as IVF, a plain container that keeps the time of each one (in milliseconds)
+  const c = h.cfgs[items[0][3]], start = Number(items[0][0]), head = Buffer.alloc(32), out = [head];
+  head.write('DKIF'); head.writeUInt16LE(32, 6); head.write(/^avc/.test(c.codec) ? 'H264' : 'VP80', 8); head.writeUInt16LE(c.codedWidth, 12); head.writeUInt16LE(c.codedHeight, 14); head.writeUInt32LE(1000, 16); head.writeUInt32LE(1, 20); head.writeUInt32LE(items.length, 24);
+  for (const [ts, , size] of items) { const f = Buffer.alloc(12); f.writeUInt32LE(size, 0); f.writeUInt32LE(Math.round((ts - start) / 1000), 4); out.push(f, b.subarray(o, o + size)); o += size; }
+  const as = uniqueFile(DIRS.media, cleanName(q.get('as'), 'Replay') + '.mp4'), pcm = b.subarray(end, end + h.sound * 4), lead = Math.max(0, h.lead ? h.lead[a] : 0);
+  try {
+    await fsp.writeFile(tmp + '.ivf', Buffer.concat(out)); if (pcm.length) await fsp.writeFile(tmp + '.pcm', pcm);
+    const ok = await run(['-hide_banner', '-loglevel', 'error', '-y', '-ss', lead.toFixed(3), '-i', tmp + '.ivf', ...(pcm.length ? ['-f', 's16le', '-ar', String(h.rate), '-ac', '2', '-i', tmp + '.pcm'] : []), '-map', '0:v', ...(pcm.length ? ['-map', '1:a', '-c:a', 'aac', '-b:a', '192k'] : []),
+      '-vf', `scale=${c.codedWidth}:${c.codedHeight}`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', String(Math.min(60, Math.max(10, +h.fps || 30))), '-t', h.len.toFixed(3), '-movflags', '+faststart', tmp + '.mp4']);
+    if (!ok) return send(res, 500, 'The video could not be made');
+    await fsp.rename(tmp + '.mp4', path.join(DIRS.media, as)); sendJson(res, { name: as, url: '/media/' + encodeURIComponent(as) });
+  } catch { send(res, 500, 'The video could not be written'); }
+  finally { for (const x of ['.ivf', '.pcm', '.mp4']) fsp.rm(tmp + x, { force: true }).catch(() => { }); }
+}
 async function web(req, res, q, route) {
   if (!ownPage(req)) return send(res, 403, 'Only the studio can open web videos');
   const url = q.get('url');
@@ -806,6 +838,7 @@ async function api(req, res, u, route) {
     ws.on('error', e => send(res, 500, e.message));
     return;
   }
+  if (route.startsWith('replay-')) return replays(req, res, q, route);
   if (route === 'projects') {
     const list = (await fsp.readdir(DIRS.proj)).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).sort();
     return sendJson(res, list);
@@ -856,6 +889,7 @@ async function handle(req, res) {
     if (p === '/api' || p === '/api/') return apiFunction(req, res, u);
     if (p.startsWith('/api/')) return await api(req, res, u, p.slice(5).replace(/\/$/, ''));
     if (p.startsWith('/media/')) { const f = safeJoin(DIRS.media, p.slice(7)); return f ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
+    if (p.startsWith('/replays/')) { const f = safeJoin(DIRS.replays, p.slice(9)); return f ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
     if (p.startsWith('/recordings/')) { const f = safeJoin(DIRS.rec, p.slice(12)); return f ? sendFile(req, res, f) : send(res, 404, 'Not found'); }
     if (SEA) {
       // pages packed inside the .exe

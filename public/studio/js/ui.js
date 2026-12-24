@@ -5,7 +5,8 @@ import { A, hasAudio, ensureAudio, BUSES } from './audio.js';
 import { activate, teardown, webPage, togglePlay, seek, restart, nextItem, listDevices, needsGesture } from './media.js';
 import * as sw from './switcher.js';
 import * as out from './outputs.js';
-import { renderThumb, pipRect, cdLeft, replayBuffered, vertical } from './render.js';
+import { renderThumb, pipRect, cdLeft, vertical } from './render.js';
+import { replayBuffered, replayInfo, exportEvent, SIZES } from './replay.js';
 import { exec, FUNCTIONS } from './commands.js';
 import { NET, kickGuest } from './net.js';
 import { serialize, load, demoProject, listProjects, saveProject, fetchProject, deleteProject, unsaved, finishClosing } from './project.js';
@@ -20,7 +21,7 @@ import { setupDrawing, refreshDrawing } from './telestrator.js';
 import * as auto from './automation.js';
 
 let H = {}; // hooks from main: addInput, removeInput, openClean, setResolution
-const AV_TYPES = ['camera', 'screen', 'web', 'video', 'list', 'audio', 'audiofile', 'guest', 'netstream', 'delay'];
+const AV_TYPES = ['camera', 'screen', 'web', 'video', 'list', 'audio', 'audiofile', 'guest', 'netstream', 'delay', 'replay'];
 const PIC_TYPES = ['camera', 'screen', 'web', 'video', 'list', 'image', 'guest', 'netstream', 'photos', 'delay'];
 
 /* ====================================================================== */
@@ -72,6 +73,7 @@ export function buildUI(hooks) {
   }
   $('#ovq').innerHTML = S.ovl.map((_, i) => `<button class="k" data-o="${i}">${i + 1}</button>`).join('');
   $('#ovq').addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b) sw.ovlToggle(+b.dataset.o, null, e.shiftKey); });
+  $('#ovq').addEventListener('contextmenu', e => { const b = e.target.closest('[data-o]'); if (b) { e.preventDefault(); sw.ovlEmpty(+b.dataset.o); } });
   $('#midCut').addEventListener('click', () => sw.cut());
   $('#midAuto').addEventListener('click', () => sw.auto());
   $('#pvwScreen').addEventListener('dblclick', () => sw.auto());
@@ -224,7 +226,7 @@ function refreshCards(tl) {
     r.num.textContent = k + 1;
     r.name.textContent = inp.name + (inp.rt.status && inp.rt.status !== 'Connecting' ? '' : '');
     r.name.title = inp.rt.status || inp.name;
-    S.ovl.forEach((o, i) => { const b = r.btn('o' + i); if (b) b.className = 'cb' + (o.input === inp.id && (o.onAir || o.alpha > 0) ? ' green' : o.input === inp.id ? ' amber' : ''); });
+    S.ovl.forEach((o, i) => { const b = r.btn('o' + i); if (b) b.className = 'cb' + (o.input === inp.id && (o.onAir || o.alpha > 0) ? ' green' : ''); });
     const cutB = r.btn('cut'); if (cutB) cutB.className = 'cb wide' + (inp.id === S.pgm ? ' green' : '');
     const mb = r.btn('mute'); if (mb) mb.className = 'cb' + (inp.audio.mute ? ' red' : '');
     const v = videoEl(inp), pb = r.btn('play');
@@ -592,12 +594,17 @@ export async function editInput(inp, isNew, tab) {
     }
     case 'replay': {
       const r = S.replay;
-      typeHtml = `<label class="lf">Buffer length <select id="fRSec">${[4, 6, 8, 10, 15, 20, 30].map(s => opt(s, s + ' seconds', s === r.sec)).join('')}</select></label>
+      typeHtml = `<label class="lf">Buffer length <select id="fRSec">${[...new Set([10, 15, 30, 60, 120, r.sec])].sort((a, b) => a - b).map(s => opt(s, s + ' seconds', s === r.sec)).join('')}</select></label>
         ${[0, 1, 2, 3].map(a => `<label class="lf">Angle ${'ABCD'[a]} <select data-angle="${a}">${a ? opt('', 'Off', !r.sources[a]) : ''}${opt('pgm', 'Program output', r.sources[a] === 'pgm')}${S.inputs.filter(i => i.type !== 'replay').map(i => opt(i.id, `${inputNum(i.id)}: ${i.name}`, i.id === r.sources[a])).join('')}</select></label>`).join('')}
-        <p class="hint">Record up to four camera angles at once. More angles means a shorter buffer: 30 s for one or two angles, 20 s for three, 12 s for four.</p>
+        <p class="hint">Records up to four angles at once. Pick your cameras rather than Program to be able to choose the best angle afterwards.</p>
+        <label class="lf">Picture <select id="fRSize">${opt(0, 'Automatic', !r.size)}${SIZES.map(h => opt(h, h + 'p', h === r.size)).join('')}</select></label>
+        <p class="hint" id="fRNow"></p>
+        <label class="lf">Sound <select id="fRSound">${opt('angle', 'From angle A', r.sound === 'angle')}${opt('pgm', 'Program sound', r.sound === 'pgm')}${opt('off', 'No sound', r.sound === 'off')}</select></label>
+        ${tog('fRSlow', r.slowSound, 'Keep the sound in slow motion', 'It is slowed down too, so it sounds lower.')}
+        ${tog('fRSign', r.badge !== false, 'Show the REPLAY sign on the picture')}
         ${tog('fRTake', r.autoTake, 'Take the replay to program when it plays')}
         ${tog('fRRet', r.autoReturn, 'Go back to the previous input when the clip ends')}
-        <p class="hint">Use Mark then a speed in the Instant replay block (or on the Tally Switcher). Longer buffers use more memory.</p>`;
+        <p class="hint">Use Mark then a speed in the Instant replay block (or on the Tally Switcher). In and Out save an event, which stays with the project. More angles and a larger picture ask more of the computer.</p>`;
       break;
     }
     case 'title':
@@ -810,6 +817,14 @@ export async function editInput(inp, isNew, tab) {
     const list = [0, 1, 2, 3].map(a => d.querySelector(`[data-angle="${a}"]`).value).filter(Boolean);
     S.replay.sources = list.length ? list : ['pgm']; S.replay.source = S.replay.sources[0]; S.replay.angle = 0; changed();
   }));
+  live('#fRSize', el => { S.replay.size = +el.value; }, 'change');
+  live('#fRSound', el => { S.replay.sound = el.value; }, 'change');
+  live('#fRSlow', el => { S.replay.slowSound = el.checked; }, 'change');
+  live('#fRSign', el => { S.replay.badge = el.checked; }, 'change');
+  if (t === 'replay') {
+    const show = () => { const n = replayInfo(), el = $('#fRNow', d); if (el) el.textContent = n.fail || (n.height ? `Recording at ${n.height}p. ${n.seconds.toFixed(0)} s in the buffer, ${Math.round(n.bytes / 1e6)} MB.` : 'Recording starts when the input has been added.'); };
+    show(); const iv = setInterval(() => { if (d.open && $('#fRNow', d)) show(); else clearInterval(iv); }, 1000);
+  }
   live('#fRTake', el => { S.replay.autoTake = el.checked; }, 'change');
   live('#fRRet', el => { S.replay.autoReturn = el.checked; }, 'change');
   // titles
@@ -1078,7 +1093,7 @@ export function replayDialog() {
     <div class="lf">Angle <div class="lbtns" id="rpAngles"></div></div>
     <div class="lf">Speed <div class="lbtns">${[1, 0.75, 0.5, 0.33, 0.25].map(v => `<button class="lbtn" data-sp="${v}">${Math.round(v * 100)}%</button>`).join('')}</div></div>
     <div class="sec"><p class="sectitle">Events</p><div class="plist" id="rpList"></div>
-    <p class="hint">Mark In and Mark Out save an event while the buffer keeps recording. Events stay playable until they leave the buffer (set its length on the replay input). Rename an event and add tags to find it later.</p></div>
+    <p class="hint">Mark In and Mark Out save an event while the buffer keeps recording. Events are saved to disk and stay with the project. Save video turns one into an MP4 in the media folder, for a playlist or to share.</p></div>
   </div><div class="row-end"><button class="k" id="rpClose">Close</button></div>`;
   $('#rpIn', d).addEventListener('click', () => sw.replayMarkIn());
   $('#rpOut', d).addEventListener('click', () => { sw.replayMarkOut(); fill(); });
@@ -1090,17 +1105,21 @@ export function replayDialog() {
   let sig = '';
   const fill = () => {
     const evs = sw.replayEvents();
-    const s2 = JSON.stringify(evs.map(e => [e.id, e.alive, e.name, e.tags, e.angle, S.replay.playing]));
+    const s2 = JSON.stringify(evs.map(e => [e.id, e.name, e.tags, e.angle, e.file, e.note, S.replay.playing]));
     if (s2 === sig) return; sig = s2;
-    const src = S.replay.sources;
-    $('#rpList', d).innerHTML = evs.map(e => `<div data-ev="${e.id}"><span style="flex:0 0 auto;font:400 12px var(--mono);color:${e.alive ? 'var(--amber-hot)' : '#59636c'}">${e.sec.toFixed(1)} s</span>
+    $('#rpList', d).innerHTML = evs.map(e => `<div data-ev="${e.id}"><span style="flex:0 0 auto;font:400 12px var(--mono);color:var(--amber-hot)">${e.sec.toFixed(1)} s</span>
       <input type="text" data-k="name" value="${esc(e.name)}" maxlength="40" aria-label="Event name" style="flex:1;min-width:0;background:#111820;border:1px solid var(--lcd-line);border-radius:3px;color:var(--lcd-ink);min-height:28px;padding:0 6px">
       <input type="text" data-k="tags" value="${esc(e.tags)}" placeholder="tags" maxlength="40" aria-label="Event tags" style="width:110px;background:#111820;border:1px solid var(--lcd-line);border-radius:3px;color:var(--lcd-ink);min-height:28px;padding:0 6px">
-      <select data-k="angle" aria-label="Event angle" style="background:#111820;border:1px solid var(--lcd-line);border-radius:3px;color:var(--lcd-ink);min-height:28px">${src.map((x, a) => opt(a, 'ABCD'[a], a === e.angle)).join('')}</select>
-      <button class="lbtn${S.replay.playing === e.id ? ' on' : ''}" data-play ${e.alive ? '' : 'disabled title="Left the buffer"'}>Play</button><button class="lbtn danger" data-del aria-label="Delete event">✕</button></div>`).join('') || '<span class="hint">No events yet.</span>';
+      <select data-k="angle" aria-label="Event angle" style="background:#111820;border:1px solid var(--lcd-line);border-radius:3px;color:var(--lcd-ink);min-height:28px">${Array.from({ length: e.angles || 1 }, (_, a) => opt(a, 'ABCD'[a], a === e.angle)).join('')}</select>
+      <button class="lbtn${S.replay.playing === e.id ? ' on' : ''}" data-play>Play</button><button class="lbtn" data-mp4 ${e.file ? '' : `disabled title="${esc(e.note || 'Being saved')}"`}>Save video</button><button class="lbtn danger" data-del aria-label="Delete event">✕</button></div>`).join('') || '<span class="hint">No events yet.</span>';
     d.querySelectorAll('[data-ev]').forEach(row => {
       const id = +row.dataset.ev, ev = S.replay.events.find(x => x.id === id);
       row.querySelector('[data-play]').addEventListener('click', () => sw.replayPlayEvent(id));
+      row.querySelector('[data-mp4]').addEventListener('click', async e => {
+        const b = e.currentTarget; b.disabled = true; b.textContent = 'Saving';
+        try { const x = await exportEvent(ev); toast(`Saved ${x.name} in the media folder.`); } catch (e2) { toast(e2.message, 6000); }
+        b.disabled = false; b.textContent = 'Save video';
+      });
       row.querySelector('[data-del]').addEventListener('click', () => { sw.replayDeleteEvent(id); });
       row.querySelectorAll('[data-k]').forEach(el => el.addEventListener('change', () => { if (!ev) return; ev[el.dataset.k] = el.dataset.k === 'angle' ? +el.value : el.value; changed(); }));
     });

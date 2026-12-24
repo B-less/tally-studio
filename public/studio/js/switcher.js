@@ -5,7 +5,7 @@ import { S, getInput, findInput, videoEl, tally } from './state.js';
 import { clamp, changed, toast } from './util.js';
 import { onTake, safePlay, stopOffAir } from './media.js';
 import { ptzOnPreview } from './ptz.js';
-import { replayMarkClip, replayClipFrom, replayIndex, replayAbs, replaySources, replayMaxSec } from './render.js';
+import { replayInput, replaySources, replayView, replayAngles, replayFail, replayLiveInput, takeClip, keepEvent, eventClip, dropEvent, MAX_EVENT } from './replay.js';
 
 /* ---------- tweens ---------- */
 const tweens = [];
@@ -178,6 +178,13 @@ export function ovlToggle(i, id, cutIt = false) {
   if (o.onAir) ovlOut(i, cutIt); else ovlIn(i, id, cutIt);
 }
 export function ovlAssign(i, id) { const o = S.ovl[i]; if (!o) return; o.input = id || null; if (!id) { o.onAir = false; o.alpha = 0; } changed(); }
+// off with its own transition first, then nothing is loaded any more
+export function ovlEmpty(i) {
+  const o = S.ovl[i]; if (!o || !o.input) return;
+  if (!o.onAir && !o.moving) { ovlAssign(i, null); return; }
+  const id = o.input; if (o.onAir) ovlOut(i);
+  const wait = () => { if (o.onAir || o.input !== id) return; if (o.moving) setTimeout(wait, 50); else ovlAssign(i, null); }; wait();
+}
 export function ovlOffAll() { S.ovl.forEach((o, i) => ovlOut(i)); }
 
 /* ---------- fade to black ---------- */
@@ -187,98 +194,120 @@ export function toggleFtb() {
 }
 
 /* ---------- instant replay ---------- */
-export const replayInput = () => S.inputs.find(i => i.type === 'replay') || null;
-export function replayMark(sec) {
-  if (!replayInput()) { toast('Add an Instant replay input first.'); return false; }
-  const max = replayMaxSec(replaySources().length);
-  sec = clamp(+sec || S.replay.lastMark || 5, 1, Math.min(S.replay.sec, max));
-  S.replay.lastMark = sec;
-  if (S.replay.state !== 'rec') replayLive();
-  if (!replayMarkClip(sec)) { toast('The replay buffer is still filling.'); return false; }
-  S.replay.playing = null; S.replay.queue = [];
-  changed(); return true;
-}
-function startPlayback() {
-  const r = S.replay, ri = replayInput();
-  r.state = 'play';
-  if (r.autoTake && S.pgm !== ri.id && !S.trans) { r.returnTo = S.pgm; S.pvw = ri.id; auto(); }
-}
-export function replayPlay(speed) {
-  const r = S.replay, ri = replayInput();
-  if (!ri) { toast('Add an Instant replay input first.'); return; }
-  if (speed) r.speed = clamp(+speed, 0.1, 2);
-  if (r.state === 'rec' && !replayMark(r.lastMark)) return;
-  if (r.state === 'hold') r.pos = 0;
-  startPlayback();
-  changed();
-}
-export function replayPause() { if (S.replay.state === 'play') { S.replay.state = 'cued'; changed(); } }
-export function replayLive() { const r = S.replay; r.state = 'rec'; r.clip = null; r.pos = 0; r.returnTo = null; r.queue = []; r.playing = null; changed(); }
-// events: Mark In, Mark Out, then play any event or all of them as highlights
-let evId = 1;
-export function replayMarkIn() {
-  if (!replayInput()) { toast('Add an Instant replay input first.'); return; }
-  S.replay.markIn = replayAbs(); toast('Replay: mark in'); changed();
-}
-export function replayMarkOut() {
-  const r = S.replay;
-  if (!replayInput()) { toast('Add an Instant replay input first.'); return; }
-  if (r.markIn == null) { toast('Press Mark In first.'); return; }
-  const out = replayAbs();
-  if (out - r.markIn < 3) { toast('That event is too short.'); return; }
-  const ev = { id: evId++, name: `Event ${evId - 1}`, inAbs: r.markIn, outAbs: out, angle: r.angle || 0, tags: '', at: Date.now() };
-  r.events.unshift(ev); r.events = r.events.slice(0, 60);
-  r.markIn = null; toast(`Replay: ${ev.name} saved (${((out - ev.inAbs) / S.fps).toFixed(1)} s)`); changed();
-  return ev;
-}
-const evAlive = ev => replayIndex(ev.inAbs) >= 0;
-export function replayEvents() { return S.replay.events.map(ev => Object.assign({}, ev, { alive: evAlive(ev), sec: (ev.outAbs - ev.inAbs) / S.fps })); }
-function loadEvent(ev) {
-  if (!ev || !evAlive(ev)) return false;
-  if (!replayClipFrom(ev.inAbs, ev.outAbs)) return false;
-  S.replay.angle = ev.angle; S.replay.playing = ev.id;
+export { replayInput };
+const secNow = () => performance.now() / 1000;
+let playNo = 0; // a newer request to play makes an event that is still being read from disk give way
+function noReplay() {
+  if (!replayInput()) toast('Add an Instant replay input first.'); else if (replayFail()) toast(replayFail()); else return false;
   return true;
 }
+function setClip(clip, id = null) { Object.assign(S.replay, { clip, pos: 0, state: 'cued', playing: id, back: false, take: false }); }
+// Marking while a replay is on air keeps what it has to go back to.
+export function replayMark(sec) {
+  const r = S.replay; if (noReplay()) return false;
+  sec = clamp(+sec || r.lastMark || 5, 1, r.sec); r.lastMark = sec;
+  const now = secNow(), clip = takeClip(now - sec, now);
+  if (!clip) { toast('The replay buffer is still filling.'); return false; }
+  playNo++; r.queue = []; setClip(clip);
+  changed(); return true;
+}
+function go(id) { if (S.next.bkgd) { S.pvw = id; auto(); } else setProgram(id); }
+function startPlayback() { const r = S.replay; r.state = 'play'; r.back = false; r.take = true; }
+export function replayPlay(speed) {
+  const r = S.replay; if (noReplay()) return;
+  if (speed) r.speed = clamp(+speed, 0.1, 2);
+  if (r.state === 'rec' && !replayMark(r.lastMark)) return;
+  if (r.state === 'play') { changed(); return; } // only the speed changes
+  if (r.state === 'hold') r.pos = 0;
+  startPlayback(); changed();
+}
+export function replayPause() { if (S.replay.state === 'play') { S.replay.state = 'cued'; changed(); } }
+// Live: on air it goes back to the show first, and the clip is let go once it is off air
+export function replayLive() {
+  const r = S.replay, ri = replayInput(); playNo++; r.queue = [];
+  if (r.clip && ri && r.autoReturn && S.pgm === ri.id && backTo()) { r.state = 'hold'; r.take = false; r.back = true; } else toLive();
+  changed();
+}
+function toLive() { Object.assign(S.replay, { state: 'rec', clip: null, pos: 0, returnTo: null, queue: [], playing: null, back: false, take: false }); }
+const backTo = () => { const r = S.replay, ri = replayInput(); return [r.returnTo, replayLiveInput()].find(id => id && getInput(id) && !(ri && id === ri.id)) || null; };
+// events: Mark In, Mark Out, then play any event or all of them as highlights
+export function replayMarkIn() {
+  if (noReplay()) return;
+  S.replay.markIn = secNow(); toast('Replay: mark in'); changed();
+}
+export function replayMarkOut() {
+  const r = S.replay; if (noReplay()) return;
+  if (r.markIn == null) { toast('Press Mark In first.'); return; }
+  const now = secNow(), clip = now - r.markIn < 0.2 ? null : takeClip(r.markIn, now);
+  if (!clip) { toast('That event is too short.'); return; }
+  const id = Math.max(0, ...r.events.map(e => e.id)) + 1;
+  const ev = { id, name: `Event ${id}`, angle: Math.min(r.angle || 0, clip.tracks.length - 1), tags: '', at: Date.now(), sec: clip.len, angles: clip.tracks.length, file: '' };
+  const cutShort = now - r.markIn > MAX_EVENT + 1;
+  r.events.unshift(ev); r.markIn = null; keepEvent(ev, clip);
+  toast(`Replay: ${ev.name} saved (${ev.sec.toFixed(1)} s)${cutShort ? `. An event keeps its last ${MAX_EVENT} seconds.` : ''}`); changed();
+  return ev;
+}
+export function replayEvents() { return S.replay.events; }
+async function loadEvent(ev, no) {
+  const clip = await eventClip(ev);
+  if (no !== playNo) return false;
+  if (!clip) { toast(`${ev.name}: its file is missing from the replays folder.`); return false; }
+  setClip(clip, ev.id); S.replay.angle = ev.angle; return true;
+}
+async function playList(list) {
+  const r = S.replay, no = ++playNo; r.queue = list.map(e => e.id);
+  await nextEvent(no);
+}
+async function nextEvent(no) {
+  const r = S.replay; r.loading = true;
+  try {
+    while (r.queue.length && no === playNo) {
+      const id = r.queue.shift(), ev = r.events.find(e => e.id === id);
+      if (!ev || !await loadEvent(ev, no)) continue;
+      startPlayback(); changed();
+      const nx = r.events.find(e => e.id === r.queue[0]); if (nx) eventClip(nx); // read ahead, so the next one follows at once
+      return true;
+    }
+  } finally { r.loading = false; }
+  return false;
+}
 export function replayPlayEvent(ref, speed) {
-  const r = S.replay;
-  if (!replayInput()) { toast('Add an Instant replay input first.'); return; }
+  const r = S.replay; if (noReplay()) return;
   const ev = typeof ref === 'object' ? ref : r.events.find(e => e.id === +ref) || r.events[(+ref || 1) - 1];
   if (!ev) { toast('No such replay event.'); return; }
-  if (!loadEvent(ev)) { toast('That event has left the replay buffer. Use a longer buffer.'); return; }
   if (speed) r.speed = clamp(+speed, 0.1, 2);
-  r.queue = [];
-  startPlayback(); changed();
+  return playList([ev]);
 }
 export function replayPlayAll(speed) {
-  const r = S.replay;
-  const list = r.events.filter(evAlive).reverse();
-  if (!list.length) { toast('No replay events to play. Use Mark In and Mark Out.'); return; }
+  const r = S.replay; if (noReplay()) return;
+  if (!r.events.length) { toast('No replay events to play. Use Mark In and Mark Out.'); return; }
   if (speed) r.speed = clamp(+speed, 0.1, 2);
-  loadEvent(list[0]); r.queue = list.slice(1).map(e => e.id);
-  startPlayback(); changed();
+  return playList([...r.events].sort((a, b) => a.at - b.at || a.id - b.id));
 }
-export function replayDeleteEvent(id) { S.replay.events = S.replay.events.filter(e => e.id !== +id); changed(); }
-export function replayAngle(a) { S.replay.angle = clamp(Math.round(+a || 0), 0, replaySources().length - 1); changed(); }
+export function replayDeleteEvent(id) { const ev = S.replay.events.find(e => e.id === +id); if (!ev) return; S.replay.events = S.replay.events.filter(e => e !== ev); dropEvent(ev); changed(); }
+export function replayAngle(a) { S.replay.angle = clamp(Math.round(+a || 0), 0, Math.max(replaySources().length, replayAngles()) - 1); changed(); }
 export function replayQuad(on) { S.replay.quad = on == null ? !S.replay.quad : !!on; changed(); }
-function stepReplay() {
-  const r = S.replay;
-  if (r.state === 'play' && r.clip) {
-    r.pos += r.speed;
-    if (replayIndex(r.clip.startAbs + Math.floor(r.pos)) < 0 && r.pos < r.clip.len) r.pos = r.clip.len; // overwritten
-    if (r.pos >= r.clip.len - 1) {
-      // highlights: go on to the next event
-      while (r.queue.length) { const ev = r.events.find(e => e.id === r.queue.shift()); if (loadEvent(ev)) { r.state = 'play'; changed(); return; } }
-      r.pos = r.clip.len - 1; r.state = 'hold'; r.playing = null;
-      const ri = replayInput();
-      if (r.autoReturn && r.returnTo && ri && S.pgm === ri.id && getInput(r.returnTo) && !S.trans) { S.pvw = r.returnTo; auto(); }
-      r.returnTo = null;
-      changed();
+let lastStep = 0;
+function stepReplay(now) {
+  const r = S.replay, ri = replayInput(), dt = Math.min(0.25, (now - lastStep) / 1000); lastStep = now;
+  if (!ri) { if (r.clip) toLive(); replayView(false); return; }
+  const ready = replayView(r.state === 'play' && !r.take && !r.loading);
+  if (r.state === 'play' && r.clip && ready && !r.loading) {
+    if (r.take) { // waits for a transition that is still running, so the replay is never missed
+      if (!r.autoTake || S.pgm === ri.id && !S.trans) r.take = false;
+      else if (!S.trans) { r.returnTo = S.pgm; go(ri.id); r.take = false; }
+      return;
+    }
+    r.pos = Math.min(r.clip.len, r.pos + r.speed * dt);
+    if (r.pos >= r.clip.len) {
+      if (r.queue.length) { const no = playNo; nextEvent(no).then(ok => { if (!ok && no === playNo) ended(); }); } else ended();
     }
   } else if (r.state === 'hold') {
-    const ri = replayInput();
-    if (!ri || (S.pgm !== ri.id && !S.trans && !S.ovl.some(o => o.input === ri.id && o.alpha > 0))) replayLive();
+    if (r.back && !S.trans) { const to = backTo(); r.back = false; if (S.pgm === ri.id && to) { go(to); return; } }
+    if (!r.back && S.pgm !== ri.id && !S.trans && !S.ovl.some(o => o.input === ri.id && o.alpha > 0)) { toLive(); changed(); }
   }
 }
+function ended() { const r = S.replay; r.state = 'hold'; r.playing = null; r.back = r.autoReturn; changed(); }
 
 /* ---------- per-frame step ---------- */
 export function step(now) {
@@ -288,7 +317,7 @@ export function step(now) {
     S.p = clamp((now - S.trans.t0) / S.trans.dur, 0, 1);
     if (S.p >= 1) finishTransition();
   }
-  stepReplay();
+  stepReplay(now);
   stopOffAir(tally().pgm);
 }
 

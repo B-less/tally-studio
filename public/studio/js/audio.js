@@ -57,12 +57,12 @@ const PCM = `registerProcessor('tally-pcm', class extends AudioWorkletProcessor 
     return true;
   }
 });`;
-export function pcmTap(b, f) {
+export function pcmTap(b, f) { // b: a bus, or any audio node
   let node = null, src = null, off = false; const ac = ensureAudio(); if (!ac || !ac.audioWorklet) return () => { };
   pcmReady = pcmReady || ac.audioWorklet.addModule(URL.createObjectURL(new Blob([PCM], { type: 'text/javascript' })));
   pcmReady.then(() => {
     if (off) return;
-    src = !b || b === 'M' ? A.master : (A.bus.get(b) || { out: A.master }).out;
+    src = b && b.connect ? b : !b || b === 'M' ? A.master : (A.bus.get(b) || { out: A.master }).out;
     node = new AudioWorkletNode(ac, 'tally-pcm', { channelCount: 2, channelCountMode: 'explicit' });
     node.port.onmessage = e => f(e.data[0], e.data[1]); src.connect(node); node.connect(ac.destination); // its own output is silent
   }).catch(e => console.error('Sound for the video engine:', e));

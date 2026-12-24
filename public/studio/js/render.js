@@ -5,6 +5,7 @@ import { level } from './audio.js';
 import { drawDesign, tickerPx } from './design.js';
 import { drawPhotos } from './photos.js';
 import { delayFrame } from './delay.js';
+import { replayPicture, replayAngles, replaySources, replayFail } from './replay.js';
 import { drawStrokes } from './telestrator.js';
 
 const COND = '"Barlow Condensed","Arial Narrow",sans-serif';
@@ -226,98 +227,34 @@ function drawSceneInput(ctx, inp, x, y, w, h, t, depth) {
   });
 }
 
-/* ---------- replay buffer: up to 4 camera angles in memory ---------- */
-export const RP = { angles: [], n: 0, head: 0, count: 0, abs: 0, w: 640, h: 360, sig: '' };
-export const replaySources = () => (S.replay.sources && S.replay.sources.length ? S.replay.sources : [S.replay.source || 'pgm']).slice(0, 4);
-export const replayMaxSec = k => [30, 30, 20, 12, 12][k] || 12;
-export function replayCapture(t) {
-  const r = S.replay;
-  if (r.state !== 'rec' && r.state !== 'play' && r.state !== 'cued' && r.state !== 'hold') return;
-  if (!S.inputs.some(i => i.type === 'replay')) return;
-  const src = replaySources(), k = src.length;
-  const [w, h] = k === 1 ? [640, 360] : k === 2 ? [480, 270] : [384, 216];
-  const n = Math.max(2, Math.round(clamp(r.sec, 2, replayMaxSec(k)) * S.fps));
-  const sig = `${k}|${n}|${w}`;
-  if (RP.sig !== sig) { RP.sig = sig; RP.n = n; RP.w = w; RP.h = h; RP.head = 0; RP.count = 0; RP.angles = src.map(() => []); }
-  // keep recording while a clip plays, so nothing is lost (clips near the end of the buffer may expire)
-  for (let a = 0; a < k; a++) {
-    let c = RP.angles[a][RP.head];
-    if (!c) { c = mk(w, h); c._x = c.getContext('2d', { alpha: false }); RP.angles[a][RP.head] = c; }
-    const sId = src[a];
-    if (sId === 'pgm') c._x.drawImage(R.mon || R.pgm, 0, 0, w, h); // the small copy is plenty, and far quicker to read at 4K
-    else {
-      const si = getInput(sId);
-      c._x.fillStyle = '#000'; c._x.fillRect(0, 0, w, h);
-      if (si && si.type !== 'replay') drawSource(c._x, si, 0, 0, w, h, t);
-    }
-  }
-  RP.head = (RP.head + 1) % n;
-  RP.count = Math.min(RP.count + 1, n);
-  RP.abs++;
-}
-// ring index of an absolute frame number, or -1 if it has been overwritten
-export function replayIndex(abs) {
-  const back = RP.abs - 1 - abs;
-  if (back < 0 || back >= RP.count) return -1;
-  return (RP.head - 1 - back + RP.n * 2) % RP.n;
-}
-export function replayMarkClip(sec) {
-  const len = Math.min(RP.count, Math.round(sec * S.fps));
-  if (len < 2) return false;
-  S.replay.clip = { startAbs: RP.abs - len, len };
-  S.replay.pos = 0;
-  S.replay.state = 'cued';
-  return true;
-}
-export function replayClipFrom(inAbs, outAbs) {
-  if (replayIndex(inAbs) < 0) return false;
-  const len = Math.max(2, Math.min(outAbs, RP.abs) - inAbs);
-  S.replay.clip = { startAbs: inAbs, len };
-  S.replay.pos = 0; S.replay.state = 'cued';
-  return true;
-}
-export const replayBuffered = () => RP.count / S.fps;
-export const replayAbs = () => RP.abs;
-function replayFrame(angle) {
-  const r = S.replay, ring = RP.angles[angle] || RP.angles[0];
-  if (!ring) return null;
-  if (r.clip) { const idx = replayIndex(r.clip.startAbs + Math.floor(r.pos)); return idx < 0 ? null : ring[idx]; }
-  return ring[(RP.head - 1 + RP.n) % RP.n];
-}
+/* ---------- instant replay (recording and playing are in replay.js) ---------- */
 function replayBadge(ctx, x, y, h) {
   const r = S.replay, s = h / 720;
   ctx.fillStyle = 'rgba(227,40,31,.92)'; ctx.fillRect(x + 40 * s, y + 36 * s, 190 * s, 50 * s);
-  ctx.fillStyle = '#fff'; ctx.font = `700 ${32 * s}px ${COND}`; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff'; ctx.font = `700 ${32 * s}px ${COND}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   ctx.fillText('REPLAY', x + 58 * s, y + 62 * s);
   ctx.font = `400 ${22 * s}px ${MONO}`;
   ctx.fillText(Math.round(r.speed * 100) + '%', x + 160 * s, y + 62 * s);
   ctx.textBaseline = 'alphabetic';
 }
 function drawReplay(ctx, inp, x, y, w, h) {
-  const r = S.replay;
-  if (!RP.count) { placeholder(ctx, Object.assign({}, inp, { rt: { status: 'Buffering' } }), x, y, w, h); return; }
-  if (r.quad && RP.angles.length > 1) {
+  const r = S.replay, n = replayAngles(), sign = r.clip && r.badge !== false;
+  if (replayFail() || !n) { placeholder(ctx, Object.assign({}, inp, { rt: { status: replayFail() || 'Buffering' } }), x, y, w, h); return; }
+  if (r.quad && n > 1) {
     ctx.fillStyle = '#000'; ctx.fillRect(x, y, w, h);
     const src = replaySources();
-    for (let a = 0; a < 4; a++) {
-      const fx = x + (a % 2) * w / 2, fy = y + Math.floor(a / 2) * h / 2;
-      const f = a < RP.angles.length ? replayFrame(a) : null;
+    for (let a = 0; a < n; a++) {
+      const fx = x + (a % 2) * w / 2, fy = y + Math.floor(a / 2) * h / 2, f = replayPicture(a);
       if (f) ctx.drawImage(f, fx + 1, fy + 1, w / 2 - 2, h / 2 - 2);
-      if (a < src.length) {
-        const si = src[a] === 'pgm' ? null : getInput(src[a]);
-        ctx.fillStyle = a === r.angle ? 'rgba(227,40,31,.9)' : 'rgba(0,0,0,.7)';
-        ctx.fillRect(fx + 6, fy + 6, Math.max(60, h * 0.2), h * 0.05);
-        ctx.fillStyle = '#fff'; ctx.font = `600 ${h * 0.032}px ${COND}`; ctx.textBaseline = 'middle';
-        ctx.fillText(`${'ABCD'[a]}  ${si ? si.name : 'Program'}`.slice(0, 22), fx + 12, fy + 6 + h * 0.025);
-        ctx.textBaseline = 'alphabetic';
-      }
+      const si = !src[a] || src[a] === 'pgm' ? null : getInput(src[a]);
+      ctx.fillStyle = a === r.angle ? 'rgba(227,40,31,.9)' : 'rgba(0,0,0,.7)';
+      ctx.fillRect(fx + 6, fy + 6, Math.max(60, h * 0.2), h * 0.05);
+      ctx.fillStyle = '#fff'; ctx.font = `600 ${h * 0.032}px ${COND}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      ctx.fillText(`${'ABCD'[a]}  ${si ? si.name : src[a] === 'pgm' ? 'Program' : ''}`.slice(0, 22), fx + 12, fy + 6 + h * 0.025);
+      ctx.textBaseline = 'alphabetic';
     }
-    if (r.clip) replayBadge(ctx, x, y, h);
-    return;
-  }
-  const f = replayFrame(clamp(r.angle || 0, 0, RP.angles.length - 1));
-  if (f) ctx.drawImage(f, x, y, w, h);
-  if (r.clip) replayBadge(ctx, x, y, h);
+  } else { const f = replayPicture(r.angle || 0); if (f) ctx.drawImage(f, x, y, w, h); }
+  if (sign) replayBadge(ctx, x, y, h);
 }
 
 /* ---------- chroma key (WebGL, CPU fallback) ---------- */

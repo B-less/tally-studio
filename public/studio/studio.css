@@ -523,3 +523,5 @@ dialog.xwide{width:min(1060px,calc(100vw - 24px))}
 /* pictures of a title, in its settings */
 .picrow img,.picrow .nopic{width:52px;height:34px;object-fit:contain;background:#0c1013;flex:none}.picrow .nopic{border:1px dashed var(--cap)}.picrow .hint{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .picrow label.lbtn{position:relative;overflow:hidden;cursor:pointer}.picrow label.lbtn input{position:absolute;inset:0;opacity:0;cursor:pointer}.picrow label.lbtn:focus-within{outline:2px solid var(--pvw);outline-offset:1px}
+/* an overlay that is off but has an input loaded */
+#ovq .k{position:relative}#ovq .k.has::after{content:"";position:absolute;right:3px;top:3px;width:4px;height:4px;border-radius:50%;background:var(--silk)}

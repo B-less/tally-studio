@@ -7,7 +7,8 @@ import { bus, changed, toast, mk } from './util.js';
 import { exec } from './commands.js';
 import { setStream, teardown } from './media.js';
 import { A, minusFor, dropMinus, hasAudio } from './audio.js';
-import { R, cdLeft, replayBuffered } from './render.js';
+import { R, cdLeft } from './render.js';
+import { replayBuffered } from './replay.js';
 import { setLink, onOutStatus, programStream, setEngineInfo, engineFailed, engineStats } from './outputs.js';
 
 export let link = null;

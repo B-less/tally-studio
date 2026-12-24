@@ -40,6 +40,7 @@ Press **C**, click **Canvas** at the top, or click **Edit** above Preview. Choos
 - **Countdowns and tickers in a design:** each one has its own controls on the canvas, on the input tile, in the input's settings and on the controller: Start, Stop, Reset and the time for a countdown; Pause, speed and text for a ticker. A second countdown runs on its own.
 - **Scenes:** drag and resize up to 10 layers.
 - **Cameras, videos, images:** drag to frame, corners to zoom, blue side handles to crop.
+- **Overlay buttons:** green is on air; anything else is off. A small dot between Preview and Program marks an overlay that is off but still has an input loaded, ready to show again. Right-click the button to empty it.
 - **Overlays on Program:** place and size each overlay set to Placed.
 
 Changes are live, so a red label warns you when the thing you are editing is on air. Ctrl+Z undoes, Ctrl+Y redoes, arrow keys nudge.
@@ -71,6 +72,10 @@ In **Add Input > Video file** or **Audio file**, paste the address of the file (
 ## Picture placeholders
 
 Titles can have reserved places for a logo, thumbnail, photo, sponsor, QR code, banner, product or background. Add them on the canvas under **Picture placeholders**, or start from **Add Input > Title > With pictures**. Fill one by double-clicking it, dropping a picture on it, or from the title's settings. An empty placeholder is a labelled frame in the studio and is never shown on air.
+
+## Instant replay
+
+Records up to four angles all the time (up to 1080p, with sound) and plays the last seconds, or any saved event, at any speed. A clip always plays to its end, however slow. **In** and **Out** save an event to the `replays` folder; events stay with the project, play one after the other with **Play all as highlights**, and **Save video** makes an MP4 in the media folder. Automatic picture size drops when the computer can't keep up. While a replay is on air, the Program angle records the input the show goes back to, so a replay never contains another replay.
 
 ## Input settings
 

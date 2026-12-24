@@ -4,6 +4,7 @@ import { activate, teardown } from './media.js';
 import { ensureBusValid } from './switcher.js';
 import { bus, changed, toast } from './util.js';
 import { cdLeft } from './render.js';
+import { forgetClips } from './replay.js';
 
 const KEEP = ['id', 'name', 'type', 'tag', 'folded', 'color', 'src', 'srcName', 'url', 'webSize', 'webZoom', 'ptz', 'go', 'triggers', 'loop', 'autoplay', 'restart', 'stopOff', 'device', 'micDevice', 'withMic', 'camRes', 'camFps', 'show', 'delay',
   'layout', 'layers', 'rects', 'bg', 'list', 'zoom', 'panX', 'panY', 'rot', 'flipH', 'flipV', 'cc', 'crop', 'chroma', 'audio', 'title'];
@@ -17,7 +18,8 @@ export function serialize() {
       W: S.W, H: S.H, fps: S.fps, style: S.style, wipe: S.wipe, dip: S.dip, rate: S.rate,
       stinger: S.stinger, stingerCut: S.stingerCut, quick: S.quick, ftbAudio: S.ftbAudio, masterDb: S.masterDb,
       ovl: S.ovl.map(o => ({ input: o.input, layout: o.layout, pos: o.pos, x: o.x, y: o.y, size: o.size, dur: o.dur, border: o.border, trans: o.trans, stinger: o.stinger, stCut: o.stCut })),
-      replay: { sec: S.replay.sec, source: S.replay.source, sources: S.replay.sources, quad: S.replay.quad, autoTake: S.replay.autoTake, autoReturn: S.replay.autoReturn, speed: S.replay.speed },
+      replay: { sec: S.replay.sec, source: S.replay.source, sources: S.replay.sources, quad: S.replay.quad, autoTake: S.replay.autoTake, autoReturn: S.replay.autoReturn, speed: S.replay.speed,
+        size: S.replay.size, sound: S.replay.sound, slowSound: S.replay.slowSound, badge: S.replay.badge, events: S.replay.events.filter(e => e.file).map(({ id, name, tags, angle, at, sec, angles, file }) => ({ id, name, tags, angle, at, sec, angles, file })) },
       scripts: S.scripts, shortcuts: S.shortcuts, midiOn: S.midiOn,
       recMode: S.rec.mode, recVideo: S.rec.video, recAudio: S.rec.audio, recOpts: S.rec.opts, mc: { inputs: S.mc.inputs, withRecord: S.mc.withRecord }, bank: S.bank, buses: S.buses, listen: S.listen
     },
@@ -47,7 +49,8 @@ export async function load(data, { quiet = false } = {}) {
     ftbAudio: st.ftbAudio !== false, masterDb: st.masterDb || 0, bank: st.bank || 0
   });
   if (Array.isArray(st.ovl)) st.ovl.forEach((o, k) => { if (S.ovl[k]) Object.assign(S.ovl[k], o, { onAir: false, alpha: 0, moving: false, sting: null }); });
-  if (st.replay) Object.assign(S.replay, st.replay, { state: 'rec', clip: null, pos: 0, events: [], queue: [], playing: null, markIn: null, angle: 0 });
+  forgetClips();
+  Object.assign(S.replay, { size: 0, sound: 'angle', slowSound: false, badge: true }, st.replay, { state: 'rec', clip: null, pos: 0, events: ((st.replay || {}).events || []).filter(e => e && e.file), queue: [], playing: null, markIn: null, angle: 0, returnTo: null, back: false, take: false, loading: false });
   if (!Array.isArray(S.replay.sources) || !S.replay.sources.length) S.replay.sources = [S.replay.source || 'pgm'];
   if (st.recMode) S.rec.mode = st.recMode;
   S.scripts = Array.isArray(st.scripts) ? st.scripts : []; S.shortcuts = Array.isArray(st.shortcuts) ? st.shortcuts : []; S.midiOn = !!st.midiOn;
