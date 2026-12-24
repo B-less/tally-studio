@@ -82,7 +82,7 @@
       {
         "provider": "github",
         "owner": "B-less",
-        "repo": "tally-studio-updates",
+        "repo": "tally-studio",
         "releaseType": "release"
       }
     ]

@@ -1,4 +1,4 @@
-// Updates of the installed app. New versions are fetched in the background from the public downloads repository
+// Updates of the installed app. New versions are fetched in the background from this repository's GitHub releases
 // (package.json, build.publish), only the parts that changed. Nothing is ever installed while the studio is in use:
 // it happens when the user presses Restart, or the next time the app is closed.
 'use strict';

@@ -1,18 +1,16 @@
 # Builds the Tally Studio Windows app (installer and portable .exe) and the Tally Remote Android app (.apk, the controller) on every push.
 # Every build of main is also published as an update: installed apps find it, download what changed and offer to restart.
-# That needs the public downloads repository named in package.json (build.publish) and the secret UPDATES_TOKEN, a token that
-# can write to that repository only. Without the secret, builds are only kept as the run's "Artifacts".
+# It becomes a release of this repository, which must stay public: the apps download from it without signing in.
 name: Build apps
 
 on:
   push:
     branches: [main, master]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   android:
@@ -36,11 +34,6 @@ jobs:
         with:
           name: TallyRemote-android
           path: TallyRemote.apk
-      - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          files: TallyRemote.apk
 
   windows:
     name: Windows app (installer)
@@ -53,11 +46,11 @@ jobs:
           cache: npm
       - name: Install build tools
         run: npm ci
-      # get-ffmpeg.js runs first: it downloads the pinned FFmpeg, checks its checksum and packs it into the app
       # each build gets a higher version than the last one, so installed apps can tell: 2.1.<number of this run>
       - name: Set the version
         shell: bash
         run: npm version "$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')").${{ github.run_number }}" --no-git-tag-version --allow-same-version
+      # get-ffmpeg.js runs first: it downloads the pinned FFmpeg, checks its checksum and packs it into the app
       - name: Build the installer and portable app
         run: npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v7
@@ -68,13 +61,6 @@ jobs:
             dist-app/TallyStudio-Portable-*.exe
             dist-app/TallyStudio-Setup-*.exe.blockmap
             dist-app/latest.yml
-      - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          files: |
-            dist-app/TallyStudio-Setup-*.exe
-            dist-app/TallyStudio-Portable-*.exe
 
   publish:
     name: Publish the update
@@ -83,24 +69,24 @@ jobs:
     runs-on: ubuntu-latest
     concurrency: publish-update
     permissions:
-      contents: read
+      contents: write # only this job may make releases
     env:
-      GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
-        if: env.GH_TOKEN != ''
         with:
           path: files
           merge-multiple: true
       # the release stays hidden until every file is there, so no app ever sees half an update
       - name: Publish
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo "::notice::Updates are not switched on: the secret UPDATES_TOKEN is missing. The apps are in this run's artifacts."; exit 0; fi
-          REPO=$(node -p "const p = require('./package.json').build.publish[0]; p.owner + '/' + p.repo")
           V=$(sed -n 's/^version: *//p' files/latest.yml)
           test -n "$V" && test -f "files/TallyStudio-Setup-$V.exe" && test -f "files/TallyStudio-Setup-$V.exe.blockmap"
-          gh release view "v$V" --repo "$REPO" >/dev/null 2>&1 && { echo "v$V is already published"; exit 0; }
-          gh release create "v$V" --repo "$REPO" --draft --title "Tally Studio $V" --notes "Installed apps update by themselves. New here? Download TallyStudio-Setup-$V.exe for Windows and TallyRemote.apk for an Android phone."
+          # run again after a failure: a hidden draft is finished, a published one is left alone
+          DRAFT=$(gh release view "v$V" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$DRAFT" = false ]; then echo "v$V is already published"; exit 0; fi
+          [ "$DRAFT" = true ] || gh release create "v$V" --repo "$REPO" --draft --target "$GITHUB_SHA" --title "Tally Studio $V" --notes "Installed apps update by themselves. New here? Download TallyStudio-Setup-$V.exe for Windows and TallyRemote.apk for an Android phone."
           gh release upload "v$V" --repo "$REPO" --clobber files/TallyStudio-* files/TallyRemote.apk files/latest.yml
           gh release edit "v$V" --repo "$REPO" --draft=false --latest
