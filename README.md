@@ -56,6 +56,12 @@ Changes are live, so a red label warns you when the thing you are editing is on 
 
 Press **D** or click **Draw**, then draw on Program with a pen, highlighter, line, arrow, circle or box. Drawings are part of the recording and the stream. **Ctrl+Z** undoes, **Delete** clears and **Esc** finishes. They can fade away by themselves, or clear when another input goes on air.
 
+## Videos stop when they leave Program
+
+When a video, playlist, audio file or photo slideshow goes off air, it stops, and so does its sound. During a transition it keeps playing until the transition ends. It carries on while it is still on air in an overlay or a scene. Cameras, screen shares, guests and network streams are live and never stop. To keep one playing off air, for example a looping background, turn off **Stop when it leaves Program** in its settings.
+
+A video starts from the beginning the next time it is taken, unless you turn off **Start from the beginning when taken on air**. You can still press Play on a video in Preview to check it; if you then take it, it carries on from there.
+
 ## Recording options
 
 The cog beside **Record** sets the quality, size, sound quality and file name. It can also:

@@ -5,7 +5,7 @@ import { ensureBusValid } from './switcher.js';
 import { bus, changed, toast } from './util.js';
 import { cdLeft } from './render.js';
 
-const KEEP = ['id', 'name', 'type', 'tag', 'folded', 'color', 'src', 'srcName', 'url', 'ptz', 'go', 'triggers', 'loop', 'autoplay', 'restart', 'device', 'micDevice', 'withMic', 'camRes', 'camFps', 'show', 'delay',
+const KEEP = ['id', 'name', 'type', 'tag', 'folded', 'color', 'src', 'srcName', 'url', 'ptz', 'go', 'triggers', 'loop', 'autoplay', 'restart', 'stopOff', 'device', 'micDevice', 'withMic', 'camRes', 'camFps', 'show', 'delay',
   'layout', 'layers', 'rects', 'bg', 'list', 'zoom', 'panX', 'panY', 'rot', 'flipH', 'flipV', 'cc', 'crop', 'chroma', 'audio', 'title'];
 let resolutionHook = () => { };
 export function onResolution(f) { resolutionHook = f; }
@@ -124,7 +124,7 @@ function signature(d) {
   delete c.s.bank;
   for (const i of c.i) {
     if (i.list) delete i.list.index;
-    if (i.show) delete i.show.index;
+    if (i.show) { delete i.show.index; i.show.play = i.show.play || !!i.show.held; delete i.show.held; } // a show stopped by leaving program isn't a change
     for (const t of i.title ? [i.title, ...(i.title.items || [])] : []) { delete t.tk; if (t.cd) { delete t.cd.left; delete t.cd.t0; } }
   }
   return JSON.stringify(c);

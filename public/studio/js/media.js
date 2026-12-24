@@ -197,20 +197,38 @@ export async function activate(inp, { gesture = false } = {}) {
 }
 
 /* playback */
-export function play(inp) { if (inp.type === 'photos') { inp.show.play = true; changed(); return; } const v = videoEl(inp); if (v && inp.type !== 'camera' && inp.type !== 'screen' && inp.type !== 'guest') safePlay(v); }
-export function pause(inp) { if (inp.type === 'photos') { inp.show.play = false; changed(); return; } const v = videoEl(inp); if (v && ['video', 'list', 'audiofile'].includes(inp.type)) v.pause(); }
-export function togglePlay(inp) { if (inp.type === 'photos') { inp.show.play = !inp.show.play; changed(); return; } const v = videoEl(inp); if (!v) return; v.paused ? play(inp) : pause(inp); }
+export function play(inp) { if (inp.type === 'photos') { inp.show.play = true; inp.show.held = false; changed(); return; } const v = videoEl(inp); if (v && inp.type !== 'camera' && inp.type !== 'screen' && inp.type !== 'guest') safePlay(v); }
+export function pause(inp) { if (inp.type === 'photos') { inp.show.play = false; inp.show.held = false; changed(); return; } const v = videoEl(inp); if (v && ['video', 'list', 'audiofile'].includes(inp.type)) { pendingPlays.delete(v); v.pause(); } }
+export function togglePlay(inp) { if (inp.type === 'photos') { inp.show.play = !inp.show.play; inp.show.held = false; changed(); return; } const v = videoEl(inp); if (!v) return; v.paused ? play(inp) : pause(inp); }
 export function restart(inp) { if (inp.type === 'photos') { photosGo(inp, 0); return; } const v = videoEl(inp); if (v && ['video', 'list', 'audiofile'].includes(inp.type)) { v.currentTime = 0; } }
 export function seek(inp, frac) { const v = videoEl(inp); if (v && v.duration) v.currentTime = frac * v.duration; }
 export function nextItem(inp, d = 1) { if (inp.type === 'photos') { photosNext(inp, d); return; } if (inp.type === 'list') loadListItem(inp, inp.list.index + d, !videoEl(inp) || !videoEl(inp).paused); }
 export function setLoop(inp, on) { if (inp.type === 'photos') { inp.show.loop = on; return; } inp.loop = on; const v = videoEl(inp); if (v && (inp.type === 'video' || inp.type === 'audiofile')) v.loop = on; }
+
+// Media stops once it is no longer on air anywhere: not on program, in an overlay, in a scene that is on air, or behind a delay that is.
+// Checked every frame, so it covers every way of switching, and during a transition the outgoing input still counts as on air.
+const aired = new Set();
+export function stopOffAir(onAir) {
+  const live = new Set(onAir);
+  for (const id of onAir) { const i = getInput(id); if (i && i.type === 'delay') live.add(i.delay.source === 'pgm' ? S.pgm : i.delay.source); }
+  for (const id of aired) {
+    if (live.has(id)) continue;
+    aired.delete(id);
+    const inp = getInput(id);
+    if (!inp || !inp.stopOff) continue;
+    if (inp.type === 'photos') { if (inp.show.play) { pause(inp); inp.show.held = true; } } // held: plays again when taken
+    else pause(inp);
+  }
+  for (const id of live) aired.add(id);
+}
 
 // called when an input goes on air (program or overlay); videos auto-play
 export function onTake(id, { restartIt = true } = {}) {
   const inp = getInput(id);
   if (!inp) return;
   if (inp.type === 'scene') { inp.layers.forEach(l => l !== id && onTake(l, { restartIt })); return; }
-  if (inp.type === 'photos') { if (restartIt && inp.show.fromStart) photosGo(inp, 0); return; }
+  aired.add(id);
+  if (inp.type === 'photos') { if (inp.show.held) { inp.show.held = false; inp.show.play = true; changed(); } if (restartIt && inp.show.fromStart) photosGo(inp, 0); return; }
   if (!['video', 'list', 'audiofile'].includes(inp.type) || !inp.autoplay) return;
   const v = videoEl(inp);
   if (!v) return;

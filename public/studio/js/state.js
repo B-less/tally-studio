@@ -66,7 +66,7 @@ export function newInput(type, props = {}) {
   const t = props.title || {};
   const inp = {
     id: uid(), name: '', type, tag: '', folded: false, color: '#0f5c6e', src: null, srcName: '', url: '', ptz: null, go: '', triggers: [],
-    loop: true, autoplay: true, restart: true,
+    loop: true, autoplay: true, restart: true, stopOff: true,
     device: '', micDevice: '', withMic: true, camRes: '', camFps: 0,
     layout: 'side', layers: [], bg: '#101418',
     list: { items: [], index: 0, loop: true },

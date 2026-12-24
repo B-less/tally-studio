@@ -509,13 +509,13 @@ export async function editInput(inp, isNew) {
       typeHtml = `<label class="lf">From media folder <select id="fLib">${opt('', inp.src ? '(keep current: ' + (inp.srcName || 'file') + ')' : 'Choose a video', true)}${libFor('video').map(f => opt(f.url, f.name)).join('')}</select></label>
         <label class="lf">Or upload <input type="file" id="fFile" accept="video/*"></label><p class="hint" id="fUp">Files you upload are copied into the TallyStudio/media folder so the project can reopen them.</p>
         <div class="cols2"><label class="lchk"><input type="checkbox" id="fLoop" ${inp.loop ? 'checked' : ''}> Loop</label><label class="lchk"><input type="checkbox" id="fAuto" ${inp.autoplay ? 'checked' : ''}> Play when taken on air</label>
-        <label class="lchk"><input type="checkbox" id="fRestart" ${inp.restart ? 'checked' : ''}> Start from the beginning when taken on air (if paused)</label></div>`;
+        <label class="lchk"><input type="checkbox" id="fRestart" ${inp.restart ? 'checked' : ''}> Start from the beginning when taken on air (if paused)</label><label class="lchk"><input type="checkbox" id="fStopOff" ${inp.stopOff ? 'checked' : ''}> Stop when it leaves Program</label></div>`;
       break;
     case 'list': {
       const sel = new Set(inp.list.items.map(i => i.url));
       typeHtml = `<div class="lf">Videos <div class="libsel" id="fList">${libFor('video').map(f => `<label><input type="checkbox" value="${esc(f.url)}" data-name="${esc(f.name)}" ${sel.has(f.url) ? 'checked' : ''}> ${esc(f.name)}</label>`).join('') || '<span class="hint">No videos in the media folder yet. Upload some below.</span>'}</div></div>
         <label class="lf">Upload more <input type="file" id="fFiles" accept="video/*" multiple></label><p class="hint" id="fUp">Videos play in the order shown (alphabetical). Uploads go into the media folder.</p>
-        <div class="cols2"><label class="lchk"><input type="checkbox" id="fLoopList" ${inp.list.loop ? 'checked' : ''}> Loop the playlist</label><label class="lchk"><input type="checkbox" id="fAuto" ${inp.autoplay ? 'checked' : ''}> Play when taken on air</label></div>`;
+        <div class="cols2"><label class="lchk"><input type="checkbox" id="fLoopList" ${inp.list.loop ? 'checked' : ''}> Loop the playlist</label><label class="lchk"><input type="checkbox" id="fAuto" ${inp.autoplay ? 'checked' : ''}> Play when taken on air</label><label class="lchk"><input type="checkbox" id="fStopOff" ${inp.stopOff ? 'checked' : ''}> Stop when it leaves Program</label></div>`;
       break;
     }
     case 'netstream':
@@ -526,7 +526,7 @@ export async function editInput(inp, isNew) {
     case 'audiofile':
       typeHtml = `<label class="lf">From media folder <select id="fLib">${opt('', inp.src ? '(keep current: ' + (inp.srcName || 'file') + ')' : 'Choose an audio file', true)}${libFor('audio').map(f => opt(f.url, f.name)).join('')}</select></label>
         <label class="lf">Or upload <input type="file" id="fFile" accept="audio/*"></label><p class="hint" id="fUp">MP3, WAV, AAC or OGG. Uploads go into the media folder.</p>
-        <div class="cols2"><label class="lchk"><input type="checkbox" id="fLoop" ${inp.loop ? 'checked' : ''}> Loop</label><label class="lchk"><input type="checkbox" id="fAuto" ${inp.autoplay ? 'checked' : ''}> Play when taken on air</label></div>`;
+        <div class="cols2"><label class="lchk"><input type="checkbox" id="fLoop" ${inp.loop ? 'checked' : ''}> Loop</label><label class="lchk"><input type="checkbox" id="fAuto" ${inp.autoplay ? 'checked' : ''}> Play when taken on air</label><label class="lchk"><input type="checkbox" id="fStopOff" ${inp.stopOff ? 'checked' : ''}> Stop when it leaves Program</label></div>`;
       break;
     case 'image':
       typeHtml = `<label class="lf">From media folder <select id="fLib">${opt('', inp.src ? '(keep current: ' + (inp.srcName || 'image') + ')' : 'Choose an image', true)}${libFor('image').map(f => opt(f.url, f.name)).join('')}</select></label>
@@ -543,7 +543,7 @@ export async function editInput(inp, isNew) {
         <label class="lf">Fit <select id="fFit">${opt('cover', 'Fill the frame', s.fit === 'cover')}${opt('contain', 'Show the whole photo', s.fit !== 'cover')}</select></label>
         <label class="lf">Background <input type="color" id="fBg" value="${esc(inp.bg)}"></label></div>
         <div class="cols2"><label class="lchk"><input type="checkbox" id="fMotion" ${s.motion ? 'checked' : ''}> Slow zoom</label><label class="lchk"><input type="checkbox" id="fShowLoop" ${s.loop ? 'checked' : ''}> Start again after the last photo</label>
-        <label class="lchk"><input type="checkbox" id="fFromStart" ${s.fromStart ? 'checked' : ''}> Start from the first photo when taken on air</label></div>`;
+        <label class="lchk"><input type="checkbox" id="fFromStart" ${s.fromStart ? 'checked' : ''}> Start from the first photo when taken on air</label><label class="lchk"><input type="checkbox" id="fStopOff" ${inp.stopOff ? 'checked' : ''}> Stop when it leaves Program</label></div>`;
       break;
     }
     case 'delay': {
@@ -682,6 +682,7 @@ export async function editInput(inp, isNew) {
   // video options
   live('#fLoop', el => { inp.loop = el.checked; const v = videoEl(inp); if (v && (t === 'video' || t === 'audiofile')) v.loop = el.checked; }, 'change');
   live('#fAuto', el => { inp.autoplay = el.checked; }, 'change');
+  live('#fStopOff', el => { inp.stopOff = el.checked; }, 'change');
   live('#fRestart', el => { inp.restart = el.checked; }, 'change');
   live('#fLoopList', el => { inp.list.loop = el.checked; }, 'change');
   // photos

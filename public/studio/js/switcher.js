@@ -1,9 +1,9 @@
 // Switching logic ported from the Tally live switcher and extended:
 // cut / auto / T-bar, next-transition (background + key), 4 overlays, fade to black,
 // quick transitions, stinger transitions and instant-replay playback.
-import { S, getInput, findInput, videoEl } from './state.js';
+import { S, getInput, findInput, videoEl, tally } from './state.js';
 import { clamp, changed, toast } from './util.js';
-import { onTake, safePlay } from './media.js';
+import { onTake, safePlay, stopOffAir } from './media.js';
 import { ptzOnPreview } from './ptz.js';
 import { replayMarkClip, replayClipFrom, replayIndex, replayAbs, replaySources, replayMaxSec } from './render.js';
 
@@ -289,6 +289,7 @@ export function step(now) {
     if (S.p >= 1) finishTransition();
   }
   stepReplay();
+  stopOffAir(tally().pgm);
 }
 
 /* ---------- inputs bookkeeping ---------- */
