@@ -112,11 +112,12 @@ body{overflow:hidden}
 
 /* ---------- inputs ---------- */
 .bin{grid-area:bin;min-width:0;min-height:0;display:flex;flex-direction:column}
-.cards{flex:1;min-height:0;overflow:auto;display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;align-items:flex-start;padding:2px}
-.card,.addcard{flex:0 0 var(--tw,var(--tile,208px));min-width:0}
+.cards{flex:1;min-height:0;overflow:auto;display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;align-items:stretch;padding:2px}
+/* everything in a row is as tall as its tallest tile, and never shorter than a normal tile: title bar, picture, two rows of buttons */
+.card,.addcard{flex:0 0 var(--tw,var(--tile,208px));min-width:0;min-height:calc(var(--ph,calc(var(--tw,var(--tile,208px)) * .5625)) + 66px)}
 .card{background:#262E34}
 /* right-click folds a tile to a strip: number on top, name reading upwards */
-.card.folded{flex-basis:26px;align-self:stretch;min-height:142px;display:flex;cursor:pointer}
+.card.folded{flex-basis:26px;display:flex;cursor:pointer}
 .card.folded>:not(.chead){display:none}
 .folded .chead{flex:1;flex-direction:column;height:auto;gap:4px;padding-bottom:6px}
 .folded .num{flex:0 0 26px;align-self:stretch}
@@ -155,9 +156,10 @@ body{overflow:hidden}
 .ovk{flex-wrap:nowrap} .ovk .cb{flex:1 1 0;min-width:0;padding:0}
 .ovk .cg{flex:0 0 26px;height:19px;font-size:14px;line-height:1;background:#262E34}
 .cb:hover,.ovk .cg:hover{background:var(--cap)}
+.cextra .cb{padding:0 3px}
 .cb:active{background:#14191D}
 .cb.red{background:#C4161C} .cb.amber{background:var(--pvw);color:#1A0E00} .cb.green{background:var(--pgm-hi)} .cb.blue{background:var(--blue)} .cb.white{background:#E3E8EB;color:#14191D}
-.addcard{display:grid;place-items:center;min-height:142px;border:1px dashed var(--edge);color:var(--silk-hi);font:600 13px var(--sans);cursor:pointer;background:none}
+.addcard{display:grid;place-items:center;border:1px dashed var(--edge);color:var(--silk-hi);font:600 13px var(--sans);cursor:pointer;background:none}
 .addcard:hover{border-color:#fff;color:#fff}
 
 /* ---------- mixer: vertical strips, master on the right ---------- */
@@ -257,7 +259,8 @@ input.fader::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:15px
 /* laptop-height windows: lower tiles, so Preview and Program get the height. The Size slider sets the balance. */
 @media (max-height:860px) and (min-width:901px){
   .thumb{display:flex;justify-content:center;background:#000}
-  .thumb canvas{width:auto;height:calc(var(--tile,208px) * .34);max-width:100%;object-fit:contain}
+  .card,.addcard{--ph:calc(var(--tile,208px) * .34)}
+  .thumb canvas{width:auto;height:var(--ph);max-width:100%;object-fit:contain}
   .strip .vf,.bstrip .vf{flex-basis:58px;min-height:58px}
   .masterbox{flex-basis:142px;width:142px;display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:25px auto auto auto minmax(0,1fr) 13px;gap:4px 6px}
   .masterbox .sname{grid-column:1/-1} .masterbox .vf{grid-area:2/1/6/2;min-height:0} .masterbox .dbv{grid-area:6/1}
