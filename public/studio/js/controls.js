@@ -98,7 +98,9 @@ export function refreshControls() {
   S.ovl.forEach((o, i) => {
     const inp = getInput(o.input);
     P.ovl[i].lcd.textContent = inp ? inp.name : 'Empty';
-    lit(P.ovl[i].cutB, 'red', o.onAir && !o.moving);
+    lit(P.ovl[i].cutB, 'green', o.onAir && !o.moving);
+    const qb = $(`#ovq [data-o="${i}"]`); lit(qb, o.onAir || o.moving ? 'green' : 'amber', !!inp); qb.setAttribute('aria-pressed', !!o.onAir);
+    qb.title = `Overlay ${i + 1}: ${inp ? inp.name : 'empty'}. Click to turn it on or off (Shift: cut).`;
     lit(P.ovl[i].autoB, 'red', o.moving);
   });
   const onAir = S.ovl.filter(o => o.onAir).length, oc = $('#ovlCount');

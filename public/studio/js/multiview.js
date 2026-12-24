@@ -6,6 +6,8 @@ import { mk, pad } from './util.js';
 export const MV = { on: false, cv: null, x: null, thumbs: new Map(), last: 0 };
 const COND = '"Barlow Condensed","Arial Narrow",sans-serif', MONO = '"Share Tech Mono",ui-monospace,monospace';
 
+const PVW = '#FF8C00', PGM = '#0A8A0A'; // same tally colours as the studio window
+
 export function multiviewStream() {
   MV.on = true;
   if (!MV.cv) { MV.cv = mk(1280, 720); MV.x = MV.cv.getContext('2d', { alpha: false }); }
@@ -26,11 +28,11 @@ export function renderMultiview(t) {
   const pw = 628, ph = Math.round(pw * 9 / 16), py = 8;
   c.drawImage(R.pvw, 8, py, pw, ph); c.drawImage(R.mon || R.pgm, W - 8 - pw, py, pw, ph);
   c.lineWidth = 4;
-  c.strokeStyle = '#16A34A'; c.strokeRect(8, py, pw, ph);
-  c.strokeStyle = '#E3281F'; c.strokeRect(W - 8 - pw, py, pw, ph);
+  c.strokeStyle = PVW; c.strokeRect(8, py, pw, ph);
+  c.strokeStyle = PGM; c.strokeRect(W - 8 - pw, py, pw, ph);
   const pg = S.inputs.find(i => i.id === S.pgm), pv = S.inputs.find(i => i.id === S.pvw);
-  label(c, 'PREVIEW  ' + (pv ? pv.name : ''), 8, py + ph - 24, pw, 24, 'rgba(22,163,74,.9)');
-  label(c, 'PROGRAM  ' + (pg ? pg.name : ''), W - 8 - pw, py + ph - 24, pw, 24, 'rgba(227,40,31,.9)');
+  label(c, 'PREVIEW  ' + (pv ? pv.name : ''), 8, py + ph - 24, pw, 24, 'rgba(190,95,0,.95)');
+  label(c, 'PROGRAM  ' + (pg ? pg.name : ''), W - 8 - pw, py + ph - 24, pw, 24, 'rgba(0,100,0,.95)');
   // status line
   const d = new Date(), y0 = py + ph + 8;
   c.fillStyle = '#E6EAED'; c.font = `400 22px ${MONO}`; c.textBaseline = 'middle';
@@ -59,8 +61,8 @@ export function renderMultiview(t) {
     if (R.frame % 3 === k % 3) renderThumb(tc._x, inp, t);
     c.drawImage(tc, x, y, cww, chh);
     const onP = tl.pgm.has(inp.id), onV = tl.pvw.has(inp.id);
-    c.lineWidth = 3; c.strokeStyle = onP ? '#E3281F' : onV ? '#16A34A' : '#2a2e33'; c.strokeRect(x, y, cww, chh);
-    label(c, `${inputNum(inp.id)}  ${inp.name}`, x, y + chh, cww, 18, onP ? '#8f1712' : onV ? '#0b6b30' : '#1a1d20');
+    c.lineWidth = 3; c.strokeStyle = onP ? PGM : onV ? PVW : '#2a2e33'; c.strokeRect(x, y, cww, chh);
+    label(c, `${inputNum(inp.id)}  ${inp.name}`, x, y + chh, cww, 18, onP ? '#006400' : onV ? '#A85500' : '#1a1d20');
   });
   if (R.frame % 120 === 0) for (const id of MV.thumbs.keys()) if (!S.inputs.some(i => i.id === id)) MV.thumbs.delete(id);
 }

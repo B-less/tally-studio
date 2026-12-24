@@ -30,9 +30,9 @@ The studio runs on the PC. Phones and tablets control it over Wi-Fi with **Tally
 FFmpeg is a separate program under the GNU GPL v3. Its licence and source link are installed next to it in `resources\ffmpeg`; keep them there if you share the app.
 
 ## The studio window
-- **Top:** Preview (green) and Program (red), with Cut, Auto, the T-bar, the transition and its length, four quick transitions and fade to black between them.
-- **Middle:** the inputs, each with its own overlay buttons 1-8, Cut, GO and playback, beside the audio mixer. Filter by Live, Media, Graphics or Audio, and set the tile size. Give an input a colour label with the dot on its tile, then click that colour above the tiles to show only those. Tiles with sound have a level meter.
-- **Bottom:** Add input; the Transitions, Overlays and Replay drawers; the Mixer button (show or hide); record, MultiCorder, stream, external output, full screen, snapshot and scopes. The line underneath shows frame rate, render time, output size, computer CPU and free disk space.
+- **Top:** Preview (orange) and Program (green), with Auto, Cut, four quick transitions, fade to black (FTB), overlay buttons 1-8, the T-bar, and the transition and its length between them. The small arrow beside a quick transition changes it. The full-screen tally light on phones stays red for on air and green for preview.
+- **Middle:** the inputs, each with Close, Cut, GO, playback, its own overlay buttons 1-8 and a cog for its settings, beside the audio mixer. Filter by Live, Media, Graphics or Audio, and set the tile size. Give an input a colour label with the dot on its tile, then click that colour above the tiles to show only those. Tiles with sound have a level meter. **Audio Mixer** shows or hides the mixer.
+- **Bottom:** Add Input; record, external output, stream and MultiCorder, each with its settings cog on the left; the Transitions, Replay and Overlay drawers; draw, scopes and snapshot. The line underneath shows output size, frame rate, render time, computer CPU, free disk space and what is connected.
 
 ## The canvas
 Press **C**, click **Canvas** at the top, or click **Edit** above Preview. Choose what to edit in the list at the top left:
@@ -58,7 +58,7 @@ Press **D** or click **Draw**, then draw on Program with a pen, highlighter, lin
 
 ## Recording options
 
-The cog next to **Record** sets the quality, size, sound quality and file name. It can also:
+The cog beside **Record** sets the quality, size, sound quality and file name. It can also:
 
 - save the sound as a WAV file for editing;
 - record a second file at the same time, for example the vertical picture;

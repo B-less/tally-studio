@@ -64,8 +64,13 @@ export function buildUI(hooks) {
     const b = document.createElement('button'); b.className = 'k qk'; b.title = `Quick transition ${i + 1} (F${i + 1}). Right-click to change it.`;
     b.addEventListener('click', () => sw.quick(i));
     b.addEventListener('contextmenu', e => { e.preventDefault(); transSettings(); });
-    q.append(b);
+    const more = document.createElement('button'); more.className = 'k'; more.innerHTML = '&#9662;'; more.title = 'Change the quick transitions'; more.setAttribute('aria-label', `Change quick transition ${i + 1}`);
+    more.addEventListener('click', () => transSettings());
+    const w = document.createElement('div'); w.className = 'qsplit'; w.append(b, more);
+    q.append(w);
   }
+  $('#ovq').innerHTML = S.ovl.map((_, i) => `<button class="k" data-o="${i}">${i + 1}</button>`).join('');
+  $('#ovq').addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b) sw.ovlToggle(+b.dataset.o, null, e.shiftKey); });
   $('#midCut').addEventListener('click', () => sw.cut());
   $('#midAuto').addEventListener('click', () => sw.auto());
   $('#pvwScreen').addEventListener('dblclick', () => sw.auto());
@@ -98,17 +103,17 @@ function cardHtml(inp) {
     });
   }
   if (inp.type === 'list' || inp.type === 'photos') extra = `<div class="cextra">${inp.type === 'photos' ? '<button class="cb" data-a="play" title="Play or pause">&#9654;</button>' : ''}<button class="cb" data-a="prev">Prev</button><button class="cb" data-a="next">Next</button><span class="cb" style="flex:2;cursor:default" data-r="item"></span></div>`;
-  return `<div class="chead"><span class="num"></span><span class="cname"></span><button class="cg ctag" data-a="tag" title="Colour label" aria-label="Colour label"><i></i></button><button class="cg" data-a="edit" title="Input settings (or right-click the tile)" aria-label="Input settings">&#9881;</button></div>
+  return `<div class="chead"><span class="num"></span><span class="cname"></span><button class="cg ctag" data-a="tag" title="Colour label" aria-label="Colour label"><i></i></button></div>
     <div class="thumb" title="Click: preview. Double-click: cut to program."><canvas width="192" height="108"></canvas><span class="ttype">${esc(inp.type === 'title' ? TITLE_TEMPLATES[t.template] : TYPES[inp.type])}</span>
     ${vid ? '<div class="prog" data-a="seek"><i></i></div><span class="ptime"></span>' : ''}${AV_TYPES.includes(inp.type) ? '<div class="tmeter"><i></i></div>' : ''}</div>
-    <div class="ovk" role="group" aria-label="Overlays">${S.ovl.map((_, i) => `<button class="cb" data-a="o${i}" title="Overlay ${i + 1} on or off (Shift: cut)">${i + 1}</button>`).join('')}</div>
     <div class="cbtns">
-      <button class="cb wide" data-a="cut" title="Cut to program">Cut</button><button class="cb" data-a="go" title="GO: ${inp.go ? 'run this input\'s GO actions' : 'preview this input and run the transition'}">GO</button>
+      <button class="cb" data-a="close" title="Remove this input">Close</button><button class="cb wide" data-a="cut" title="Cut to program">Cut</button><button class="cb" data-a="go" title="GO: ${inp.go ? 'run this input\'s GO actions' : 'preview this input and run the transition'}">GO</button>
       ${AV_TYPES.includes(inp.type) ? '<button class="cb" data-a="mute" title="Mute">Mute</button>' : ''}
       ${vid ? '<button class="cb" data-a="play" title="Play or pause">&#9654;</button><button class="cb" data-a="restart" title="Restart">&#8634;</button>' : ''}
       ${inp.ptz && inp.ptz.on ? '<button class="cb" data-a="ptz" title="PTZ camera control">PTZ</button>' : ''}
       ${live}
-    </div>${extra}`;
+    </div>
+    <div class="ovk" role="group" aria-label="Overlays">${S.ovl.map((_, i) => `<button class="cb" data-a="o${i}" title="Overlay ${i + 1} on or off (Shift: cut)">${i + 1}</button>`).join('')}<button class="cg" data-a="edit" title="Input settings (or right-click the tile)" aria-label="Input settings">&#9881;</button></div>${extra}`;
 }
 /* show one kind of input at a time */
 const KINDS = {
@@ -135,14 +140,14 @@ function tagMenu(inp, btn) {
   document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', esc1, true);
   m.addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { inp.tag = b.dataset.t; close(); changed(); } });
 }
-// Preview and Program take all the height that one row of input tiles (down to their Cut and GO buttons) doesn't need.
+// Preview and Program take all the height that one row of input tiles (down to their overlay buttons) doesn't need.
 let tileNeed = 200;
 function fitScreens() {
   const mon = $('.monitors'), app = $('.app');
   if (innerWidth <= 900) return mon.style.removeProperty('--mh');
   const h = s => $(s).offsetHeight, bin = h('.bin'), panel = $('#panel'), open = !panel.classList.contains('hidden');
-  const btns = bin && [...document.querySelectorAll('#cards .card .cbtns')].find(b => b.offsetHeight);
-  if (btns) tileNeed = h('.bin-head') + 6 + btns.getBoundingClientRect().bottom - btns.closest('.card').getBoundingClientRect().top + 10;
+  const btns = bin && [...document.querySelectorAll('#cards .card .ovk')].find(b => b.offsetHeight);
+  if (btns) tileNeed = 4 + btns.getBoundingClientRect().bottom - btns.closest('.card').getBoundingClientRect().top + 10;
   tileNeed = Math.max(tileNeed, 188); // the mixer beside the tiles
   let need = tileNeed;
   if (open) {
@@ -150,7 +155,7 @@ function fitScreens() {
     need = bin ? tileNeed + Math.min(inner, innerHeight * 0.34) + 8 : Math.max(tileNeed, inner);
   }
   const extra = mon.querySelector('.pgmmon').offsetHeight - $('#pgm').offsetHeight;
-  mon.style.setProperty('--mh', Math.max(170, Math.floor(app.clientHeight - h('.topbar') - h('.dock') - 32 - need - extra)) + 'px');
+  mon.style.setProperty('--mh', Math.max(170, Math.floor(app.clientHeight - h('.topbar') - h('.bin-head') - h('.dock') - 4 - need - extra)) + 'px');
 }
 function watchScreens() {
   let q = 0; const later = () => { if (!q) q = requestAnimationFrame(() => { q = 0; fitScreens(); }); };
@@ -164,18 +169,19 @@ function buildFilters() {
   f.innerHTML = Object.entries(KINDS).map(([k, v]) => `<button data-kind="${k}">${v[0]} <i></i></button>`).join('');
   f.addEventListener('click', e => { const b = e.target.closest('[data-kind]'); if (b) { kind = b.dataset.kind; changed(); } });
   $('#tagbar').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) { tagSel = tagSel === b.dataset.t ? '' : b.dataset.t; changed(); } });
-  const size = $('#tileSize'); let v = 190;
-  try { v = +localStorage.getItem('tally-tile') || 190; } catch (e) { }
+  const size = $('#tileSize'); let v = 208;
+  try { v = +localStorage.getItem('tally-tile') || 208; } catch (e) { }
   const set = n => { $('#cards').style.setProperty('--tile', n + 'px'); fitScreens(); };
   size.value = v; set(v);
   size.addEventListener('input', () => { set(size.value); try { localStorage.setItem('tally-tile', size.value); } catch (e) { } });
 }
-let tagSig = '';
+let tagSig = null;
 function refreshFilters() {
   const used = Object.keys(TAGS).filter(k => S.inputs.some(i => i.tag === k));
   if (tagSel && !used.includes(tagSel)) tagSel = '';
   const sig = used.join() + '|' + tagSel;
-  if (sig !== tagSig) { tagSig = sig; $('#tagbar').innerHTML = used.map(k => `<button data-t="${k}" class="${k === tagSel ? 'on' : ''}" aria-pressed="${k === tagSel}" title="Show only ${TAGS[k][0]}" aria-label="Show only ${TAGS[k][0]}" style="--t:${TAGS[k][1]}"></button>`).join(''); }
+  const tab = k => used.includes(k) ? `title="Show only ${TAGS[k][0]}"` : `disabled title="${TAGS[k][0]}: no input has this label"`;
+  if (sig !== tagSig) { tagSig = sig; $('#tagbar').innerHTML = Object.keys(TAGS).map(k => `<button data-t="${k}" class="${k === tagSel ? 'on' : ''}" aria-pressed="${k === tagSel}" ${tab(k)} aria-label="Show only ${TAGS[k][0]}" style="--t:${TAGS[k][1]}"></button>`).join(''); }
   $$('#filters [data-kind]').forEach(b => {
     const t = KINDS[b.dataset.kind][1], n = t ? S.inputs.filter(i => t.includes(i.type)).length : S.inputs.length;
     b.querySelector('i').textContent = n; b.classList.toggle('on', b.dataset.kind === kind); b.setAttribute('aria-pressed', b.dataset.kind === kind);
@@ -216,8 +222,8 @@ function refreshCards(tl) {
     r.num.textContent = k + 1;
     r.name.textContent = inp.name + (inp.rt.status && inp.rt.status !== 'Connecting' ? '' : '');
     r.name.title = inp.rt.status || inp.name;
-    S.ovl.forEach((o, i) => { const b = r.btn('o' + i); if (b) b.className = 'cb' + (o.input === inp.id && (o.onAir || o.alpha > 0) ? ' red' : o.input === inp.id ? ' amber' : ''); });
-    const cutB = r.btn('cut'); if (cutB) cutB.className = 'cb wide' + (inp.id === S.pgm ? ' red' : '');
+    S.ovl.forEach((o, i) => { const b = r.btn('o' + i); if (b) b.className = 'cb' + (o.input === inp.id && (o.onAir || o.alpha > 0) ? ' green' : o.input === inp.id ? ' amber' : ''); });
+    const cutB = r.btn('cut'); if (cutB) cutB.className = 'cb wide' + (inp.id === S.pgm ? ' green' : '');
     const mb = r.btn('mute'); if (mb) mb.className = 'cb' + (inp.audio.mute ? ' red' : '');
     const v = videoEl(inp), pb = r.btn('play');
     if (pb) { const on = inp.type === 'photos' ? inp.show.play : v && !v.paused; pb.innerHTML = on ? '&#10073;&#10073;' : '&#9654;'; pb.className = 'cb' + (on ? ' green' : ''); }
@@ -249,6 +255,7 @@ function onCardClick(e) {
     case 'prev': nextItem(inp, -1); break;
     case 'next': nextItem(inp, 1); break;
     case 'edit': editInput(inp, false); break;
+    case 'close': if (confirm(`Remove ${inp.name}?`)) H.removeInput(inp); break;
     case 'tag': tagMenu(inp, btn); break;
     case 'ptz': ptzPad(inp); break;
     case 'go': auto.go(inp); break;
@@ -394,10 +401,11 @@ export function refreshUI() {
   refreshMixer(tl);
   refreshControls();
   const pg = getInput(S.pgm), pv = getInput(S.pvw);
-  $('#pgmName').textContent = pg ? pg.name : '';
+  $('#pgmName').textContent = pg ? pg.name : ''; $('#pgmNum').textContent = pg ? inputNum(pg.id) : '';
+  const shown = S.next.bkgd ? pv : pg; $('#pvwNum').textContent = shown ? inputNum(shown.id) : '';
   $('#pvwName').textContent = S.next.bkgd ? (pv ? pv.name : '') : (pg ? pg.name + ' (overlay only)' : '');
   $('#osdTrans').textContent = `${STYLES[S.style]} ${S.rate.toFixed(2)}`;
-  $$('#quickBtns .k').forEach((b, i) => { const q = S.quick[i]; b.textContent = STYLES[q.style]; b.title = `${STYLES[q.style]}, ${(+q.rate).toFixed(2)} s (F${i + 1}). Right-click to change it.`; });
+  $$('#quickBtns .qk').forEach((b, i) => { const q = S.quick[i]; b.textContent = STYLES[q.style]; b.title = `${STYLES[q.style]}, ${(+q.rate).toFixed(2)} s (F${i + 1}). Right-click to change it.`; });
   const lit = (el, cls, on) => { el.className = el.className.replace(/\s(red|green|amber|white|blue|blink)\b/g, '') + (on ? ' ' + cls : ''); };
   lit($('#midAuto'), 'red', !!S.trans);
   lit($('#recBtn'), 'red', S.rec.state === 'live');
@@ -431,8 +439,8 @@ export function frameUI(fps, ms = 0) {
   if (c !== lastClock) {
     lastClock = c; $('#clock').textContent = c;
     const slow = fps && fps < S.fps * 0.85;
-    $('#chipFps').innerHTML = `<span class="${slow ? 'warn' : ''}">${fps} of ${S.fps} fps</span><span>Render ${ms.toFixed(1)} ms</span><span>Output ${S.W} × ${S.H}</span>` +
-      (sys ? `<span class="${sys.cpu > 90 ? 'warn' : ''}">Computer CPU ${sys.cpu}%</span><span>Free disk ${sys.free == null ? '--' : sys.free + ' GB'}</span>` : '');
+    $('#chipFps').innerHTML = `<span class="size" title="Output ${S.W} × ${S.H}">${S.H}p${S.fps}</span><span class="${slow ? 'warn' : ''}"><b>FPS:</b> ${fps}</span><span><b>Render Time:</b> ${ms.toFixed(1)} ms</span>` +
+      (sys ? `<span class="${sys.cpu > 90 ? 'warn' : ''}"><b>Computer CPU:</b> ${sys.cpu}%</span><span><b>Free disk:</b> ${sys.free == null ? '--' : sys.free + ' GB'}</span>` : '');
     if (S.rec.state === 'live') { const s = fmtTime((Date.now() - S.rec.t0) / 1000, true); $('#osdRec').textContent = 'REC ' + s; $('#recBtn').textContent = 'Rec ' + s; }
     else $('#recBtn').textContent = 'Record';
     if (S.stream.state === 'live' || S.stream.state === 'starting') { const s = fmtTime((Date.now() - S.stream.t0) / 1000, true); $('#osdLive').textContent = 'LIVE ' + s; $('#streamBtn').textContent = (S.stream.state === 'live' ? 'Live ' : 'Connecting ') + s; }
