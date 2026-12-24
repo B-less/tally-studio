@@ -14,6 +14,7 @@ import { titleParts, fromTemplate, liveParts, FIELDS, cdRun, cdReset, cdSet, par
 import { buildControls, refreshControls, frameControls } from './controls.js';
 import { ptzPad } from './ptz.js';
 import { openAdd } from './addinput.js';
+import { isWeb, isStream, openLink } from './weblink.js';
 import { MAX_DELAY } from './delay.js';
 import { setupDrawing, refreshDrawing } from './telestrator.js';
 import * as auto from './automation.js';
@@ -495,6 +496,8 @@ export async function editInput(inp, isNew, tab) {
   ]);
   const libFor = kind => lib.filter(f => f.kind === kind);
   let typeHtml = '';
+  const webRow = `<div class="lf">${t === 'list' ? 'Add from the web' : 'Or from the web'} <div class="webrow"><input type="text" id="fWeb" inputmode="url" placeholder="https://example.com/${t === 'audiofile' ? 'song.mp3' : 'clip.mp4'}" autocomplete="off" spellcheck="false" aria-label="Web address"><button type="button" class="lbtn" id="fWebGo">Use link</button><button type="button" class="lbtn" id="fWebCopy">Download</button></div></div>
+        <p class="hint" id="fWebMsg" role="status">Use link plays it over the internet. Download saves it to the media folder first, which is safer for a live show.</p>`;
   switch (t) {
     case 'camera':
       typeHtml = `<label class="lf">Camera <select id="fCam">${opt('', 'Default camera', !inp.device)}${devs.cams.map(c => opt(c.id, c.label, c.id === inp.device)).join('')}</select></label>
@@ -513,12 +516,14 @@ export async function editInput(inp, isNew, tab) {
     case 'video':
       typeHtml = `<label class="lf">From media folder <select id="fLib">${opt('', inp.src ? '(keep current: ' + (inp.srcName || 'file') + ')' : 'Choose a video', true)}${libFor('video').map(f => opt(f.url, f.name)).join('')}</select></label>
         <label class="lf">Or upload <input type="file" id="fFile" accept="video/*"></label><p class="hint" id="fUp">Files you upload are copied into the TallyStudio/media folder so the project can reopen them.</p>
+        ${webRow}
         ${sec('Playback')}${tog('fLoop', inp.loop, 'Loop')}${tog('fAuto', inp.autoplay, 'Play when it goes on air')}${tog('fRestart', inp.restart, 'Start from the beginning each time', 'Off: carries on from where it stopped.')}${tog('fStopOff', inp.stopOff, 'Stop when it leaves Program', 'Turn off to keep it running off air, for a looping background.')}`;
       break;
     case 'list': {
       const sel = new Set(inp.list.items.map(i => i.url));
-      typeHtml = `<div class="lf">Videos <div class="libsel" id="fList">${libFor('video').map(f => `<label><input type="checkbox" value="${esc(f.url)}" data-name="${esc(f.name)}" ${sel.has(f.url) ? 'checked' : ''}> ${esc(f.name)}</label>`).join('') || '<span class="hint">No videos in the media folder yet. Upload some below.</span>'}</div></div>
+      typeHtml = `<div class="lf">Videos <div class="libsel" id="fList">${libFor('video').map(f => `<label><input type="checkbox" value="${esc(f.url)}" data-name="${esc(f.name)}" ${sel.has(f.url) ? 'checked' : ''}> ${esc(f.name)}</label>`).join('') + inp.list.items.filter(i => isWeb(i.url)).map(i => `<label><input type="checkbox" value="${esc(i.url)}" data-name="${esc(i.name)}" checked> ${esc(i.name)} (web)</label>`).join('') || '<span class="hint">No videos in the media folder yet. Upload some below.</span>'}</div></div>
         <label class="lf">Upload more <input type="file" id="fFiles" accept="video/*" multiple></label><p class="hint" id="fUp">Videos play in the order shown (alphabetical). Uploads go into the media folder.</p>
+        ${webRow}
         ${sec('Playback')}${tog('fLoopList', inp.list.loop, 'Loop the playlist')}${tog('fAuto', inp.autoplay, 'Play when it goes on air')}${tog('fStopOff', inp.stopOff, 'Stop when it leaves Program', 'Turn off to keep it running off air, for a looping background.')}`;
       break;
     }
@@ -530,6 +535,7 @@ export async function editInput(inp, isNew, tab) {
     case 'audiofile':
       typeHtml = `<label class="lf">From media folder <select id="fLib">${opt('', inp.src ? '(keep current: ' + (inp.srcName || 'file') + ')' : 'Choose an audio file', true)}${libFor('audio').map(f => opt(f.url, f.name)).join('')}</select></label>
         <label class="lf">Or upload <input type="file" id="fFile" accept="audio/*"></label><p class="hint" id="fUp">MP3, WAV, AAC or OGG. Uploads go into the media folder.</p>
+        ${webRow}
         ${sec('Playback')}${tog('fLoop', inp.loop, 'Loop')}${tog('fAuto', inp.autoplay, 'Play when it goes on air')}${tog('fStopOff', inp.stopOff, 'Stop when it leaves Program', 'Turn off to keep it running off air, for a looping background.')}`;
       break;
     case 'image':
@@ -933,6 +939,24 @@ export async function editInput(inp, isNew, tab) {
   };
   const ff = $('#fFile', d);
   if (ff) ff.addEventListener('change', async () => { const f = ff.files[0]; if (f) pendingSrc = await doUpload(f); });
+  const fw = $('#fWeb', d);
+  if (fw) {
+    const msg = $('#fWebMsg', d), go = async copy => {
+      const btns = [$('#fWebGo', d), $('#fWebCopy', d), applyBtn]; btns.forEach(b => { b.disabled = true; }); msg.classList.remove('err'); msg.textContent = 'Checking the link';
+      try {
+        if (isStream(fw.value.trim())) throw new Error('That is a live stream: add it as a Network stream.');
+        const r = await openLink(fw.value, { copy, onProgress: x => { msg.textContent = x; } });
+        if (t === 'list') { const box = $('#fList', d); if (box.querySelector('.hint')) box.innerHTML = ''; box.insertAdjacentHTML('beforeend', `<label><input type="checkbox" value="${esc(r.url)}" data-name="${esc(r.name)}" checked> ${esc(r.name)}${copy ? '' : ' (web)'}</label>`); fw.value = ''; }
+        else { pendingSrc = r; $('#fLib', d).value = ''; }
+        msg.textContent = `${r.name} is ready. Press ${isNew ? 'Add input' : 'Apply'} to use it.`;
+        return true;
+      } catch (e) { msg.classList.add('err'); msg.textContent = e.message; return false; }
+      finally { btns.forEach(b => { b.disabled = false; }); }
+    };
+    $('#fWebGo', d).addEventListener('click', () => go(false)); $('#fWebCopy', d).addEventListener('click', () => go(true));
+    fw.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(false); } });
+  }
+  const fl = $('#fLib', d); if (fl) fl.addEventListener('change', () => { pendingSrc = null; });
   const ffs = $('#fFiles', d);
   if (ffs) ffs.addEventListener('change', async () => {
     const box = $('#fList', d);

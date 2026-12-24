@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const os = require('os');
 const { spawn, spawnSync } = require('child_process');
 const dgram = require('dgram');
+const { Readable, Transform, pipeline } = require('stream');
 const INSTANCE = crypto.randomBytes(5).toString('hex');
 
 // Built as a single .exe (Node single executable): the web pages are packed inside it,
@@ -637,6 +638,86 @@ function netIn(req, res, q) {
   req.on('close', () => { try { proc.kill('SIGKILL'); } catch { } });
 }
 
+/* ---------------- videos and sounds from a web address ---------------- */
+// Passed through this server, because a picture taken straight from another site can't be recorded or streamed by the page.
+const PAGES = [[/(^|\.)(youtube\.com|youtu\.be)$/, 'YouTube'], [/(^|\.)vimeo\.com$/, 'Vimeo'], [/(^|\.)(facebook\.com|fb\.watch)$/, 'Facebook'], [/(^|\.)tiktok\.com$/, 'TikTok'], [/(^|\.)instagram\.com$/, 'Instagram'], [/(^|\.)(twitter|x)\.com$/, 'X'], [/(^|\.)twitch\.tv$/, 'Twitch']];
+function directLink(text) {
+  let u; try { u = new URL(String(text || '').trim()); } catch { throw new Error('That is not a full web address.'); }
+  if (!/^https?:$/.test(u.protocol)) throw new Error('Use an address that starts with https:// or http://');
+  const site = PAGES.find(p => p[0].test(u.hostname));
+  if (site) throw new Error(`${site[1]} links open a web page, not a video file. Open it in a browser and add it with Screen share, or download your own video there and add the file.`);
+  if (/(^|\.)dropbox\.com$/.test(u.hostname)) { u.searchParams.delete('dl'); u.searchParams.set('raw', '1'); }
+  if (u.hostname === 'drive.google.com') {
+    const id = (/\/file\/d\/([\w-]+)/.exec(u.pathname) || [])[1] || u.searchParams.get('id');
+    if (id) u = new URL(`https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`);
+  }
+  return u;
+}
+async function openWeb(text, range, signal) {
+  const u = directLink(text), headers = { 'User-Agent': 'TallyStudio', 'Accept-Encoding': 'identity' };
+  if (range) headers.Range = range;
+  const ac = new AbortController(), stop = () => ac.abort(), to = setTimeout(stop, 15000);
+  if (signal) signal.addEventListener('abort', stop, { once: true });
+  let r;
+  try { r = await fetch(u, { headers, signal: ac.signal }); }
+  catch (e) { throw new Error(ac.signal.aborted ? 'The website did not answer.' : `Could not reach ${u.hostname}. Check the address and the internet connection.`); }
+  finally { clearTimeout(to); }
+  const drop = msg => { ac.abort(); throw new Error(msg); };
+  if (r.status === 401 || r.status === 403) drop('The website refused: the video is private, or it can only be opened on that site.');
+  if (r.status === 404 || r.status === 410) drop('There is no video at that address.');
+  if (!r.ok && r.status !== 416) drop(`The website answered with an error (${r.status}).`);
+  const said = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  let name = ''; try { name = decodeURIComponent((/filename\*=UTF-8''([^;]+)/i.exec(r.headers.get('content-disposition') || '') || [])[1] || ''); } catch { }
+  name = name || (/filename="?([^";]+)/i.exec(r.headers.get('content-disposition') || '') || [])[1] || '';
+  if (!name) { try { name = decodeURIComponent(u.pathname.split('/').pop()); } catch { } }
+  name = cleanName(name, 'web video');
+  const byExt = MIME[path.extname(name).toLowerCase()] || '';
+  // only ever video or sound, so a web page can never run as part of the studio
+  const type = /^(video|audio)\//.test(said) ? said : /^(application\/octet-stream|binary\/octet-stream|application\/mp4|application\/ogg|)$/.test(said) ? (/^(video|audio)\//.test(byExt) ? byExt : 'video/mp4') : '';
+  if (r.status !== 416 && (!type || /mpegurl|dash/.test(type))) drop(/mpegurl|dash/.test(said) ? 'That is a live stream: add it as a Network stream.' : 'That address opens a web page, not a video file. Copy the address of the video itself, usually ending in .mp4 or .webm.');
+  if (!path.extname(name)) name += { 'video/webm': '.webm', 'video/quicktime': '.mov', 'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/ogg': '.ogg', 'audio/mp4': '.m4a' }[type] || '.mp4';
+  return { r, type: type || 'video/mp4', name, stop };
+}
+// other websites open in a browser on this computer must not be able to use these
+const ownPage = req => isLocal(req.socket.remoteAddress || '') && !/^(cross-site|same-site)$/.test(req.headers['sec-fetch-site'] || '');
+async function web(req, res, q, route) {
+  if (!ownPage(req)) return send(res, 403, 'Only the studio can open web videos');
+  const url = q.get('url');
+  if (route === 'web-check') {
+    try { const w = await openWeb(url, 'bytes=0-1'); w.stop(); return sendJson(res, { ok: true, name: w.name, type: w.type }); }
+    catch (e) { return sendJson(res, { ok: false, error: e.message }); }
+  }
+  const ac = new AbortController(); res.on('close', () => ac.abort());
+  let w;
+  if (route === 'web') {
+    try { w = await openWeb(url, req.headers.range, ac.signal); } catch (e) { return res.destroyed ? null : send(res, 502, e.message); }
+    const h = { 'Content-Type': w.type, 'Cache-Control': 'no-store' };
+    for (const k of ['content-length', 'content-range', 'accept-ranges']) if (w.r.headers.get(k)) h[k] = w.r.headers.get(k);
+    res.writeHead(w.r.status, h);
+    if (!w.r.body || req.method === 'HEAD') { w.stop(); return res.end(); }
+    return pipeline(Readable.fromWeb(w.r.body), res, () => w.stop());
+  }
+  // web-copy: one line of JSON per step, the last one with the finished file
+  if (req.method !== 'POST') return send(res, 405, 'POST only');
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+  const line = o => { if (!res.destroyed) res.write(JSON.stringify(o) + '\n'); };
+  let part = '';
+  try {
+    w = await openWeb(url, null, ac.signal);
+    const size = Number(w.r.headers.get('content-length')) || 0;
+    const { free } = await sysLoad(); if (free != null && size / 1e9 > free - 1) throw new Error('There is not enough free disk space for this video.');
+    part = path.join(DIRS.media, `.${crypto.randomBytes(6).toString('hex')}.part`);
+    let got = 0, last = 0;
+    const count = new Transform({ transform(c, _, cb) { got += c.length; const t = Date.now(); if (t - last > 250) { last = t; line({ got, size }); } cb(null, c); } });
+    await new Promise((ok, no) => pipeline(Readable.fromWeb(w.r.body), count, fs.createWriteStream(part), e => (e ? no(new Error(e.code === 'ENOSPC' ? 'The disk is full.' : 'The download stopped before it was finished.')) : ok())));
+    if (size && got !== size) throw new Error('The download stopped before it was finished.');
+    const name = uniqueFile(DIRS.media, w.name); await fsp.rename(part, path.join(DIRS.media, name)); part = '';
+    line({ name, url: '/media/' + encodeURIComponent(name) });
+  } catch (e) { line({ error: e.message }); }
+  finally { if (w) w.stop(); if (part) fsp.unlink(part).catch(() => { }); }
+  res.end();
+}
+
 /* ---------------- PTZ cameras: VISCA over IP ---------------- */
 // proto 'sony' = VISCA over IP with the 8-byte header (UDP 52381); 'udp' / 'tcp' = raw VISCA (PTZOptics and similar, UDP 1259 / TCP 5678)
 const viscaSeq = new Map();
@@ -693,6 +774,7 @@ async function api(req, res, u, route) {
   const q = u.searchParams;
   if (route === 'info') return sendJson(res, info());
   if (route === 'sys') return sendJson(res, await sysLoad());
+  if (route === 'web' || route === 'web-check' || route === 'web-copy') return web(req, res, q, route);
   if (route === 'netin') return netIn(req, res, q);
   if (route === 'netin-error') { const st = netins.get(String(q.get('id') || '')); return sendJson(res, { error: st ? st.err.trim().split('\n').slice(-2).join(' ') : '' }); }
   if (route === 'ptz' && req.method === 'POST') {

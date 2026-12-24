@@ -394,6 +394,9 @@ input.fader::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:15px
   #inputDlg .lf{grid-template-columns:92px minmax(0,1fr)} #inputDlg .lf.rng{grid-template-columns:92px minmax(0,1fr) 88px} .iview{grid-template-columns:150px minmax(0,1fr)} .ifoot{flex-wrap:wrap} .ifoot .hint{display:none}
 }
 
+.webrow{display:flex;flex-wrap:wrap;gap:6px} .webrow input{flex:1 1 220px;min-width:0;min-height:32px;padding:0 10px;background:var(--lcd);border:1px solid var(--lcd-line);color:var(--lcd-ink);font:400 13px var(--sans)}
+.hint.err{color:#FF8A80}
+
 /* ---------- PTZ pad ---------- */
 .ptzwrap{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start}
 .ptzpad{display:grid;grid-template-columns:repeat(3,56px);gap:6px}

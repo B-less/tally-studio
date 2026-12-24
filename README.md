@@ -60,6 +60,10 @@ Press **D** or click **Draw**, then draw on Program with a pen, highlighter, lin
 
 **Add Input > Virtual studio** has 18 ready-made sets: a news desk, talk show, theatre, concert hall, bar, lounges and more. Choose who is in front, and Tally adds the set and a scene with that input on it. With a green screen behind them, tick the box and they stand in the set; without one, they appear in a window. Move or resize them with **Canvas**. The pictures come from Poly Haven and are CC0, so they are free for any show, without credit (`public/sets/LICENSE.txt`).
 
+## Videos from a web address
+
+In **Add Input > Video file** or **Audio file**, paste the address of the file (usually ending in .mp4, .webm or .mp3). **Add link** plays it over the internet and picks up again if the connection drops; **Download and add** saves it to the media folder first, which is safer for a live show. Input settings and playlists take links too. Dropbox and Google Drive share links are turned into direct ones, and .m3u8 links are added as a network stream. YouTube, Vimeo, Facebook and similar links open a web page, not a video file, so use **Screen share** for those.
+
 ## Input settings
 
 Click the cog on a tile. The input's picture stays in view on the right, with playback controls and a sound meter, while you work through the tabs: source, picture, colour correction, chroma key, audio, PTZ and automation, whichever apply. An orange dot marks a tab that is in use. The bar at the top turns green, with a warning, while the input is on air, because changes show straight away. Every slider has a box for an exact value; double-click a slider to reset it. **FX** in the audio mixer opens the Audio tab.

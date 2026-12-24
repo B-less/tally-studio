@@ -4,6 +4,7 @@ import { A, ensureAudio, attach, detach, audioReady } from './audio.js';
 import { changed, friendly, toast } from './util.js';
 import { photosGo, photosNext } from './photos.js';
 import { delayOff } from './delay.js';
+import { isWeb } from './weblink.js';
 
 const pendingPlays = new Set();
 export function safePlay(v) {
@@ -97,8 +98,17 @@ function makeVideo(inp, url, loop, timeout = 20000) {
 }
 async function loadVideo(inp) {
   teardown(inp);
-  await makeVideo(inp, inp.src, inp.loop);
+  const src = inp.src, v = await makeVideo(inp, src, inp.loop);
   changed();
+  // a web video that loses its connection picks up again where it was
+  if (isWeb(src)) v.addEventListener('error', () => {
+    const at = v.currentTime, on = !v.paused; setStatus(inp, 'Link lost, trying again');
+    setTimeout(() => {
+      if (inp.rt.el !== v || inp.src !== src) return;
+      v.addEventListener('loadeddata', () => { v.currentTime = at; if (on) safePlay(v); setStatus(inp, ''); }, { once: true });
+      v.src = src;
+    }, 3000);
+  });
 }
 // network streams: the server pulls the stream with FFmpeg and serves it as live WebM
 async function loadNet(inp) {
@@ -148,7 +158,7 @@ async function loadImage(inp) {
   inp.rt.el = img;
   changed();
 }
-async function loadListItem(inp, index, play) {
+async function loadListItem(inp, index, play, tries = 0) {
   const items = inp.list.items;
   if (!items.length) { teardown(inp); setStatus(inp, 'Playlist is empty'); return; }
   inp.list.index = ((index % items.length) + items.length) % items.length;
@@ -163,8 +173,10 @@ async function loadListItem(inp, index, play) {
       loadListItem(inp, inp.list.index + 1, true);
     });
   } else {
-    v.src = item.url;
-    await new Promise(r => v.addEventListener('loadeddata', r, { once: true }));
+    const ok = await new Promise(r => { v.addEventListener('loadeddata', () => r(true), { once: true }); v.addEventListener('error', () => r(false), { once: true }); v.src = item.url; });
+    if (inp.rt.el !== v) return;
+    // a file or link that has gone does not stop the rest of the playlist
+    if (!ok) { toast(`${inp.name}: ${item.name} could not be played`); if (tries + 1 < items.length) return loadListItem(inp, inp.list.index + 1, play, tries + 1); setStatus(inp, 'None of these videos can be played'); return; }
   }
   inp.rt.status = '';
   if (play) safePlay(v);

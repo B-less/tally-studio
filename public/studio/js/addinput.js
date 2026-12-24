@@ -5,6 +5,7 @@ import { drawDesign, boxOf, fromTemplate } from './design.js';
 import { GALLERY, GALLERY_CATS } from './gallery.js';
 import { openCanvas } from './canvas.js';
 import { SETS } from './sets.js';
+import { openLink, isStream } from './weblink.js';
 
 const GROUPS = {
   Live: ['camera', 'screen', 'guest', 'netstream', 'delay'],
@@ -15,8 +16,8 @@ const GROUPS = {
 const ABOUT = {
   camera: ['Webcam, capture card or virtual camera.', 'webcam usb capture card ptz'], screen: ['A whole screen, one window or a browser tab, with its sound.', 'desktop share powerpoint slides window'],
   guest: ['Someone joins from a phone or laptop with a link. They hear the show without their own voice.', 'remote caller zoom interview'], netstream: ['SRT, RTSP, RTMP, HLS or UDP from a camera, an encoder or another PC.', 'ip camera srt rtsp rtmp hls'],
-  delay: ['Shows program or another input up to 60 seconds late: a second look at a moment, or a safety delay.', 'late seconds instant'], video: ['One MP4, WebM or MOV file.', 'clip movie mp4 stinger'], list: ['Several videos played one after another.', 'vt clips movies'],
-  image: ['PNG, JPG or WebP. Transparency is kept, so logos work as overlays.', 'logo picture png jpg'], photos: ['Many photos one after another, with a crossfade and a slow zoom.', 'slideshow pictures gallery images'], audiofile: ['MP3, WAV, AAC or OGG: music, jingles, sound effects.', 'music mp3 sound'],
+  delay: ['Shows program or another input up to 60 seconds late: a second look at a moment, or a safety delay.', 'late seconds instant'], video: ['One MP4, WebM or MOV file, from this computer or a web link.', 'clip movie mp4 stinger url link web internet online youtube'], list: ['Several videos played one after another.', 'vt clips movies'],
+  image: ['PNG, JPG or WebP. Transparency is kept, so logos work as overlays.', 'logo picture png jpg'], photos: ['Many photos one after another, with a crossfade and a slow zoom.', 'slideshow pictures gallery images'], audiofile: ['MP3, WAV, AAC or OGG: music, jingles, sound effects.', 'music mp3 sound url link web'],
   replay: ['Keeps the last seconds of up to four angles, to play again slowed down.', 'slow motion sport'], title: ['Pick a design, then change any piece of it on the canvas.', 'lower third ticker score scoreboard countdown timer headline text name graphics'],
   vset: ['Ready-made studios to put behind a presenter, or to use as a background.', 'virtual set studio background green screen news desk talk show'],
   scene: ['Combines inputs: side by side, grid, picture in picture, or placed freely.', 'multi view split pip layers'], color: ['A plain colour.', 'colour solid background'], clock: ['A live clock on a plain background.', 'time'], bars: ['A test pattern for checking screens and streams.', 'test pattern'], black: ['A plain black picture.', 'blank'],
@@ -95,13 +96,26 @@ export function openAdd(d, H, editInput) {
       })); return;
     }
     if (MEDIA[t]) {
-      pane.innerHTML = head(t) + `<div class="lbtns"><label class="lbtn on filebtn">Upload a file<input type="file" id="adUp" accept="${MEDIA[t]}/*"></label><button class="lbtn" id="adSet">More settings</button><span class="hint" id="adMsg" role="status"></span></div><p class="sectitle">In your media folder</p><div id="adFiles"><span class="hint">Loading…</span></div>`;
+      pane.innerHTML = head(t) + `<div class="lbtns"><label class="lbtn on filebtn">Upload a file<input type="file" id="adUp" accept="${MEDIA[t]}/*"></label><button class="lbtn" id="adSet">More settings</button><span class="hint" id="adMsg" role="status"></span></div>${t === 'image' ? '' : `<p class="sectitle">From the web</p><div class="webrow"><input type="text" id="adWeb" inputmode="url" placeholder="https://example.com/${t === 'video' ? 'clip.mp4' : 'song.mp3'}" autocomplete="off" spellcheck="false" aria-label="Web address"><button class="lbtn" id="adWebGo">Add link</button><button class="lbtn" id="adWebCopy">Download and add</button></div><p class="hint" id="adWebMsg" role="status">Add link plays it over the internet. Download and add saves it to your media folder first, which is safer for a live show.</p>`}<p class="sectitle">In your media folder</p><div id="adFiles"><span class="hint">Loading…</span></div>`;
       $('#adSet', pane).addEventListener('click', () => setup(t));
       $('#adUp', pane).addEventListener('change', async e => {
         const f = e.target.files[0], msg = $('#adMsg', pane); if (!f) return;
         try { const r = await upload(f, { onProgress: p => { msg.textContent = `Uploading ${Math.round(p * 100)}%`; } }); if (d.open) add(named(t, r)); else toast(r.name + ' is in the media folder.'); }
         catch (e2) { msg.textContent = 'The upload did not work: ' + e2.message; }
       });
+      const aw = $('#adWeb', pane);
+      if (aw) {
+        const msg = $('#adWebMsg', pane), go = async copy => {
+          const link = aw.value.trim();
+          if (isStream(link)) { add(newInput('netstream', { url: link, name: 'Web stream' })); return; }
+          const btns = [$('#adWebGo', pane), $('#adWebCopy', pane)]; btns.forEach(b => { b.disabled = true; }); msg.classList.remove('err'); msg.textContent = 'Checking the link';
+          try { const r = await openLink(link, { copy, onProgress: x => { msg.textContent = x; } }); if (d.open && msg.isConnected) add(named(t, r)); else if (copy) toast(r.name + ' is in the media folder.'); }
+          catch (e2) { msg.classList.add('err'); msg.textContent = e2.message; }
+          finally { btns.forEach(b => { b.disabled = false; }); }
+        };
+        $('#adWebGo', pane).addEventListener('click', () => go(false)); $('#adWebCopy', pane).addEventListener('click', () => go(true));
+        aw.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(false); } });
+      }
       let files = []; try { files = (await (await fetch('/api/media')).json()).filter(f => f.kind === MEDIA[t]).sort((a, b) => b.mtime - a.mtime); } catch (e) { }
       if (my !== seq) return;
       $('#adFiles', pane).innerHTML = files.length ? `<div class="gal">${files.slice(0, 60).map((f, k) => `<button class="gitem file" data-f="${k}" title="${esc(f.name)}">${t === 'image' ? `<img src="${esc(f.url)}" alt="" loading="lazy">` : t === 'video' && k < 16 ? `<video src="${esc(f.url)}#t=1" preload="metadata" muted></video>` : ''}<b>${esc(f.name)}</b></button>`).join('')}</div>` : '<p class="hint">Nothing here yet. Upload a file to start.</p>';
